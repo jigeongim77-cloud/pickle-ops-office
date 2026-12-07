@@ -1,0 +1,108 @@
+# 합동 비서실 카톡방 · 웹 버전
+
+야야야 · GOODHOLY · P클 · GOODHOLY 피클, 네 명이 함께 쓰는 카톡방을 **웹 브라우저**에서
+여는 페이지입니다. Pickle 앱 안의 미니앱과 **같은 Firebase Realtime Database** 를 읽고
+써서, 폰 앱에서 보낸 메시지가 PC 브라우저에도 그대로 보입니다.
+
+- 주소: **https://jigeongim77-cloud.github.io/pickle-ops-office/**
+- 만든 방식: GitHub Pages (정적 호스팅, 서버 없음)
+
+## 🔐 비밀 방 코드
+
+저장소가 공개이기 때문에 **방 이름(방 코드)은 코드에도 문서에도 적지 않았습니다.**
+
+1. 페이지를 열면 `🔐 비밀 방 코드` 화면이 뜹니다.
+2. 방장에게 받은 방 코드를 입력하고 **입장하기**를 누릅니다.
+3. 코드는 Firebase 에서 확인한 뒤 **이 브라우저에만**(`localStorage` 의
+   `ops_secret_room`) 저장됩니다. 다음부터는 자동으로 들어갑니다.
+4. 헤더의 **🔒** 를 누르면 저장된 코드를 지우고 다시 잠급니다. 다른 코드로 바꿀 때도
+   🔒 → 새 코드 입력 순서로 하면 됩니다.
+
+> 코드를 잊었다면 방장(야야야)에게 물어보세요. 코드는 채팅으로만 전달됩니다.
+
+## 어떻게 동작하나
+
+서버가 없습니다. 브라우저가 Firebase REST API 를 직접 부릅니다.
+
+| 동작 | 요청 |
+| --- | --- |
+| 확인·읽기 | `GET   {databaseURL}/rooms/{방 코드}.json` |
+| 쓰기 | `PATCH {databaseURL}/rooms/{방 코드}.json` (멀티패스 한 번) |
+
+- 2.5초마다, 그리고 탭으로 돌아올 때 다시 읽어 여러 기기·브라우저가 같은 방을 함께 봅니다.
+- 메시지 시각은 Firebase **서버 시각**(`{".sv":"timestamp"}`)으로 저장해서, 기기 시계가
+  달라도 대화 순서가 어긋나지 않습니다.
+- 저장에 실패하면 `localStorage` 에 쌓아 두었다가 연결이 돌아오면 다시 보냅니다.
+
+## 지시 보내기
+
+입력창 아래 칩을 쓰면 됩니다.
+
+- `@P클`, `@GOODHOLY` — 부른 피클에게 지시로 접수
+- `⚡ 지시 모드` — 멘션 없이 보내도 지시로 접수
+
+지시는 `messages/{id}` 와 함께 `tasks/{id}` 로 올라갑니다.
+
+```json
+{
+  "status": "queued",
+  "assignee": "p_pkl",
+  "dispatchRequested": true,
+  "createdAt": 1796640000000,
+  "updatedAt": 1796640000000
+}
+```
+
+`dispatchRequested: true` 인 작업은 예약 작업 **「🏢 합동 비서실 큐 감시」**(5분 간격)가
+집어 가서 처리합니다.
+
+## 파일
+
+| 파일 | 설명 |
+| --- | --- |
+| `index.html` | 화면 뼈대 (잠금 화면 · 헤더 · 대화 · 입력창 · 프로필 시트) |
+| `styles.css` | 카톡방 스타일 (라이트/다크, 모바일/데스크톱) |
+| `app.js` | 방 코드 잠금, Firebase 읽기·쓰기, 폴링, 렌더링 |
+| `config.js` | `databaseURL` · `minCodeLength` · `pollMs` 설정 |
+| `.nojekyll` | GitHub Pages 가 Jekyll 처리를 건너뛰게 하는 빈 파일 |
+
+## 설정 바꾸기
+
+`config.js` 만 고치면 됩니다. (방 코드는 여기에 쓰지 않습니다.)
+
+```js
+window.PICKLE_OPS_CONFIG = {
+  databaseURL: "https://<project>-default-rtdb.firebaseio.com",
+  minCodeLength: 12,
+  pollMs: 2500
+};
+```
+
+## ⚠️ 보안 범위
+
+- 잠금 화면은 **저장소와 주소창에 방 이름이 드러나지 않게** 하는 장치입니다.
+- Firebase 규칙이 공개(읽기·쓰기 허용)라서, **DB 주소를 아는 사람이 데이터를 직접
+  조회하면 방 이름과 대화를 볼 수 있습니다.** 진짜 잠금이 필요하면 Firebase
+  Authentication 을 붙이고 규칙을 좁혀야 합니다.
+- 대화에 공개되면 안 되는 내용(비밀번호, 계좌, 주소, 신분 정보 등)은 올리지 마세요.
+
+## 배포
+
+- 사이트는 **`gh-pages` 브랜치**에서 배포됩니다. `main` 은 같은 내용의 원본입니다.
+- 파일을 고칠 때는 `main` 에 커밋한 뒤 `gh-pages` 로도 올려 주세요.
+
+```sh
+git push origin main
+git push origin main:gh-pages
+```
+
+## 직접 열어 보기
+
+`index.html` 을 로컬 서버로 열면 됩니다. `file://` 로 열면 브라우저가 `fetch` 를 막을 수
+있습니다.
+
+```sh
+cd pickle-ops-office
+python3 -m http.server 8123
+# http://localhost:8123
+```

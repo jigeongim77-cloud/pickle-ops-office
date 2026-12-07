@@ -1,0 +1,1080 @@
+/* ============================================================================
+   합동 비서실 · 카톡방 — app.js (웹 버전 / GitHub Pages)
+   ----------------------------------------------------------------------------
+   · 서버가 없습니다. 브라우저가 Firebase Realtime Database 를 직접 읽고 씁니다.
+       읽기 : GET   {databaseURL}/rooms/{방 코드}.json
+       쓰기 : PATCH {databaseURL}/rooms/{방 코드}.json   (멀티패스 한 번에)
+   · 방 코드는 저장소에 두지 않습니다. 처음 열면 🔐 비밀 방 코드 화면이 뜨고,
+     입력한 코드를 Firebase 에서 확인한 뒤 이 브라우저의 localStorage
+     (ops_secret_room)에만 저장합니다. 헤더의 🔒 로 언제든 잠글 수 있습니다.
+   · 2.5초마다, 그리고 탭으로 돌아올 때 다시 읽어 여러 기기·브라우저가 같은
+     방을 함께 봅니다.
+   · @멘션·지시 모드 메시지는 tasks/{id}(status: queued, dispatchRequested: true)
+     로 함께 올라갑니다. 5분 큐 감시(합동 비서실 큐 감시)가 그 지시를 집어 갑니다.
+   · 시간 값은 Firebase 서버 시각({".sv":"timestamp"})으로 저장해서, 기기마다
+     시계가 달라도 대화 순서가 어긋나지 않습니다.
+   · 사용자 글은 전부 textContent 로만 그립니다(innerHTML 금지).
+   ========================================================================== */
+(function () {
+  'use strict';
+
+  var CFG = window.PICKLE_OPS_CONFIG || {};
+  var DB_URL = String(CFG.databaseURL || '').replace(/\/+$/, '');
+  var MIN_CODE = clampNum(CFG.minCodeLength, 4, 60, 12);
+  var POLL_MS = clampNum(CFG.pollMs, 1200, 30000, 2500);
+
+  var LS_CODE = 'ops_secret_room';
+  var LS_ME = 'pickle-chat:me';
+  var LS_THEME = 'pickle-chat:theme';
+  var PENDING_PREFIX = 'pickle-chat:pending:';
+
+  var CODE_RE = /^[A-Za-z0-9_-]{1,60}$/;
+  var SV_TS = { '.sv': 'timestamp' };
+
+  var WEEK = ['일', '월', '화', '수', '목', '금', '토'];
+  var ORDER = ['u_yayaya', 'u_goodholy', 'p_pkl', 'p_goodholy'];
+
+  /* 참여자 4명의 얼굴 — DB 에 없는 경우에도 화면이 바로 서도록. */
+  var LOOK = {
+    u_yayaya: { bg: '#FEE500', fg: '#3B1E00', glyph: '야' },
+    u_goodholy: { bg: '#8CE0B0', fg: '#0C3A22', glyph: 'G' },
+    p_pkl: { bg: '#8FA6FF', fg: '#101E52', glyph: 'P' },
+    p_goodholy: { bg: '#D3B4FF', fg: '#2C1050', glyph: '굿' }
+  };
+
+  var FALLBACK_PEOPLE = {
+    u_yayaya: { name: '야야야', role: '방장', kind: 'human', handle: '@yayaya7', owner: '야야야' },
+    u_goodholy: { name: 'GOODHOLY', role: '참여자', kind: 'human', handle: '@kimjigeon7', owner: 'GOODHOLY' },
+    p_pkl: { name: 'P클', role: '야야야 비서', kind: 'pickle', handle: '', owner: '야야야' },
+    p_goodholy: { name: 'GOODHOLY 피클', role: 'GOODHOLY 비서', kind: 'pickle', handle: '', owner: 'GOODHOLY' }
+  };
+
+  /* ── 상태 ───────────────────────────────────────────────────────────── */
+  var db = { pickles: {}, tasks: {}, messages: {} };
+  var ROOM = '';
+  var me = 'u_yayaya';
+  var connected = false;
+  var directive = false;
+  var sig = '';
+  var timer = null;
+  var posting = 0;
+  var pending = [];
+  var toastTimer = null;
+  var deniedNoticed = false;
+  var lastWriteAt = 0;
+  var unlocking = false;
+  var els = {};
+
+  /* ── 유틸 ───────────────────────────────────────────────────────────── */
+  function isObj(v) {
+    return !!v && typeof v === 'object' && !Array.isArray(v);
+  }
+
+  function clampNum(v, min, max, dflt) {
+    var n = Number(v);
+    if (!isFinite(n)) return dflt;
+    return Math.min(Math.max(n, min), max);
+  }
+
+  function pad2(n) {
+    return String(n).padStart(2, '0');
+  }
+
+  function hhmm(ts) {
+    var t = Number(ts) || 0;
+    if (!t) return '';
+    var d = new Date(t);
+    return pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+  }
+
+  function dayKey(ts) {
+    var d = new Date(Number(ts) || 0);
+    return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
+  }
+
+  function dayLabel(ts) {
+    var d = new Date(Number(ts) || 0);
+    return d.getFullYear() + '년 ' + (d.getMonth() + 1) + '월 ' + d.getDate() + '일 '
+      + WEEK[d.getDay()] + '요일';
+  }
+
+  function firstChar(name) {
+    var a = Array.from(String(name || '?').trim());
+    return a.length ? a[0] : '?';
+  }
+
+  function uid(prefix) {
+    return prefix + Date.now().toString(36) + Math.floor(Math.random() * 46656).toString(36);
+  }
+
+  function hasPending() {
+    return pending.length > 0;
+  }
+
+  function store(key, value) {
+    try { localStorage.setItem(key, value); } catch (e) { /* 무시 */ }
+  }
+
+  function read(key) {
+    try { return localStorage.getItem(key); } catch (e) { return null; }
+  }
+
+  function drop(key) {
+    try { localStorage.removeItem(key); } catch (e) { /* 무시 */ }
+  }
+
+  function pendingKey() {
+    return PENDING_PREFIX + ROOM;
+  }
+
+  /* ── 사람 ───────────────────────────────────────────────────────────── */
+  function person(id) {
+    var key = String(id || '');
+    var raw = isObj(db.pickles) && isObj(db.pickles[key]) ? db.pickles[key] : null;
+    var base = FALLBACK_PEOPLE[key] || null;
+    var look = LOOK[key] || null;
+    var name = (raw && raw.name) || (base && base.name) || (key ? key : '알 수 없음');
+    return {
+      id: key,
+      name: String(name),
+      role: String((raw && raw.role) || (base && base.role) || ''),
+      kind: String((raw && raw.kind) || (base && base.kind) || 'human'),
+      known: !!(raw || base),
+      bg: look ? look.bg : '#9AA6AE',
+      fg: look ? look.fg : '#FFFFFF',
+      glyph: look ? look.glyph : firstChar(name)
+    };
+  }
+
+  function memberCount() {
+    var n = isObj(db.pickles) ? Object.keys(db.pickles).length : 0;
+    return n || ORDER.length;
+  }
+
+  /* ── 데이터 모양 ─────────────────────────────────────────────────────── */
+  function normalize(d) {
+    var src = isObj(d) ? d : {};
+    var out = {
+      pickles: isObj(src.pickles) ? src.pickles : {},
+      tasks: isObj(src.tasks) ? src.tasks : {},
+      messages: isObj(src.messages) ? src.messages : {}
+    };
+    if (!Object.keys(out.pickles).length) {
+      var seed = {};
+      ORDER.forEach(function (id) {
+        var f = FALLBACK_PEOPLE[id];
+        seed[id] = { id: id, name: f.name, role: f.role, kind: f.kind, owner: f.owner, handle: f.handle };
+      });
+      out.pickles = seed;
+    }
+    return out;
+  }
+
+  function applyLocal(patch) {
+    if (!isObj(patch)) return;
+    Object.keys(patch).forEach(function (path) {
+      var segs = String(path).split('/').filter(Boolean);
+      if (!segs.length) return;
+      var cur = db;
+      for (var i = 0; i < segs.length - 1; i++) {
+        var s = segs[i];
+        if (!isObj(cur[s])) cur[s] = {};
+        cur = cur[s];
+      }
+      var last = segs[segs.length - 1];
+      var val = patch[path];
+      if (val === null || typeof val === 'undefined') delete cur[last];
+      else cur[last] = val;
+    });
+    if (!isObj(db.messages)) db.messages = {};
+    if (!isObj(db.tasks)) db.tasks = {};
+  }
+
+  /* ── 헤더 · 신원 ─────────────────────────────────────────────────────── */
+  function updateHeader() {
+    if (els.memberCount) els.memberCount.textContent = String(memberCount());
+    if (els.head) els.head.classList.toggle('offline', !connected);
+    if (els.connText) els.connText.textContent = !DB_URL ? '설정 필요' : (connected ? '실시간' : '오프라인');
+    if (els.connPill) {
+      els.connPill.title = !DB_URL
+        ? 'config.js 에 Firebase databaseURL 이 없어요'
+        : (connected ? 'Firebase 실시간 DB 와 연결됨' : '연결이 끊겼어요 · 다시 시도하는 중');
+    }
+  }
+
+  function updateIdentity() {
+    var p = person(me);
+    if (!els.meAvatar) return;
+    els.meAvatar.textContent = p.glyph;
+    els.meAvatar.style.background = p.bg;
+    els.meAvatar.style.color = p.fg;
+    els.meName.textContent = p.name;
+    els.headHint.textContent = p.role || (p.kind === 'pickle' ? '피클' : '사람');
+    els.sendAs.textContent = p.name + '로 보내기';
+  }
+
+  /* ── 대화 목록 ───────────────────────────────────────────────────────── */
+  function buildItems() {
+    var tasks = isObj(db.tasks) ? db.tasks : {};
+    var messages = isObj(db.messages) ? db.messages : {};
+    var byMsg = {};
+    var items = [];
+    var seen = {};
+
+    Object.keys(tasks).forEach(function (tid) {
+      var t = tasks[tid];
+      if (isObj(t) && t.msgId) byMsg[String(t.msgId)] = t;
+    });
+
+    Object.keys(messages).forEach(function (mid) {
+      var m = messages[mid];
+      if (!isObj(m)) return;
+      var t = byMsg[mid] || (m.taskId && isObj(tasks[m.taskId]) ? tasks[m.taskId] : null);
+      seen[mid] = true;
+      items.push({
+        key: 'm:' + mid,
+        id: mid,
+        ts: Number(m.ts) || 0,
+        author: String(m.author || m.actor || 'p_pkl'),
+        text: String(m.text == null ? '' : m.text),
+        sys: m.type === 'system' || m.type === 'result' || m.type === 'notice',
+        task: isObj(t) ? t : null,
+        status: isObj(t) ? String(t.status || 'queued') : String(m.status || ''),
+        isTask: m.isTask === true || !!t
+      });
+    });
+
+    /* 메시지 없이 큐에만 있는 지시도 대화에 보여 준다. */
+    Object.keys(tasks).forEach(function (tid) {
+      var t = tasks[tid];
+      if (!isObj(t)) return;
+      var msgId = t.msgId ? String(t.msgId) : '';
+      if (msgId && seen[msgId]) return;
+      items.push({
+        key: 't:' + tid,
+        id: tid,
+        ts: Number(t.createdAt || t.updatedAt) || 0,
+        author: String(t.createdBy || t.assignee || 'p_pkl'),
+        text: String(t.title || '(제목 없는 지시)'),
+        sys: false,
+        task: t,
+        status: String(t.status || 'queued'),
+        isTask: true
+      });
+    });
+
+    items.sort(function (a, b) {
+      if (a.ts !== b.ts) return a.ts - b.ts;
+      return a.id < b.id ? -1 : (a.id > b.id ? 1 : 0);
+    });
+    return items;
+  }
+
+  function signature(items) {
+    var parts = [me, memberCount(), connected ? '1' : '0'];
+    items.forEach(function (it) {
+      parts.push([it.key, it.ts, it.author, it.sys ? 1 : 0,
+        it.isTask ? 1 : 0, it.status, it.text].join('\u0001'));
+    });
+    return parts.join('\u0002');
+  }
+
+  /* ── 그리기 ─────────────────────────────────────────────────────────── */
+  function el(tag, cls) {
+    var node = document.createElement(tag);
+    if (cls) node.className = cls;
+    return node;
+  }
+
+  function dayDivider(ts) {
+    var wrap = el('div', 'day');
+    var span = el('span');
+    span.textContent = dayLabel(ts);
+    wrap.appendChild(span);
+    return wrap;
+  }
+
+  function badge(it) {
+    var st = String(it.status || 'queued');
+    var b = el('span', 'badge');
+    if (st === 'done' || st === 'completed' || st === 'finished') {
+      b.className = 'badge done';
+      b.textContent = '✅ 완료';
+    } else if (st === 'active' || st === 'running' || st === 'in_progress' || st === 'working') {
+      b.className = 'badge active';
+      b.textContent = '⚡ 진행중';
+    } else {
+      b.className = 'badge queued';
+      b.textContent = '⏳ 대기';
+    }
+    if (it.task && it.task.assignee) {
+      b.title = person(it.task.assignee).name + ' 담당';
+    }
+    return b;
+  }
+
+  function noticeRow(it) {
+    var wrap = el('div', 'notice');
+    var inner = el('div', 'notice-inner');
+    inner.textContent = it.text;
+    if (it.isTask) inner.appendChild(badge(it));
+    wrap.appendChild(inner);
+    return wrap;
+  }
+
+  function messageRow(it) {
+    var p = person(it.author);
+    var mine = it.author === me;
+    var row = el('div', 'msg' + (mine ? ' mine' : ''));
+
+    if (!mine) {
+      var av = el('span', 'avatar' + (p.kind === 'pickle' ? ' is-pickle' : '')
+        + (p.known ? '' : ' is-unknown'));
+      av.style.background = p.bg;
+      av.style.color = p.fg;
+      av.textContent = p.glyph;
+      av.setAttribute('aria-hidden', 'true');
+      row.appendChild(av);
+    }
+
+    var body = el('div', 'msg-body');
+    if (!mine) {
+      var nm = el('span', 'msg-name');
+      nm.textContent = p.name;
+      body.appendChild(nm);
+    }
+
+    var line = el('div', 'msg-line');
+    var bubble = el('div', 'bubble');
+    bubble.textContent = it.text;
+    if (it.isTask) bubble.appendChild(badge(it));
+
+    var time = el('span', 'msg-time');
+    time.textContent = hhmm(it.ts);
+
+    line.appendChild(bubble);
+    line.appendChild(time);
+    body.appendChild(line);
+    row.appendChild(body);
+    return row;
+  }
+
+  function emptyState() {
+    var wrap = el('div', 'empty');
+    var mark = el('div', 'empty-mark');
+    mark.textContent = '💬';
+    var txt = el('p');
+    txt.textContent = '아직 대화가 없어요. 첫 메시지를 보내 보세요.';
+    wrap.appendChild(mark);
+    wrap.appendChild(txt);
+    return wrap;
+  }
+
+  function nearBottom() {
+    var f = els.feed;
+    return f.scrollHeight - f.scrollTop - f.clientHeight < 90;
+  }
+
+  function prefersReduced() {
+    try {
+      return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function scrollBottom(smooth) {
+    var f = els.feed;
+    if (!f) return;
+    if (smooth && !prefersReduced() && f.scrollTo) {
+      f.scrollTo({ top: f.scrollHeight, behavior: 'smooth' });
+    } else {
+      f.scrollTop = f.scrollHeight;
+    }
+    updateJump();
+  }
+
+  function updateJump() {
+    if (!els.btnJump || !els.feed) return;
+    var far = els.feed.scrollHeight - els.feed.scrollTop - els.feed.clientHeight > 160;
+    els.btnJump.hidden = !far;
+  }
+
+  function render(force) {
+    if (!els.feed) return;
+    var items = buildItems();
+    var next = signature(items);
+    updateHeader();
+    if (!force && next === sig) return;
+
+    var stick = nearBottom();
+    var prevTop = els.feed.scrollTop;
+    sig = next;
+
+    els.feed.textContent = '';
+    if (!items.length) {
+      els.feed.appendChild(emptyState());
+      updateJump();
+      return;
+    }
+
+    var lastDay = null;
+    items.forEach(function (it) {
+      var dk = dayKey(it.ts);
+      if (dk !== lastDay) {
+        lastDay = dk;
+        els.feed.appendChild(dayDivider(it.ts));
+      }
+      if (it.sys) els.feed.appendChild(noticeRow(it));
+      else els.feed.appendChild(messageRow(it));
+    });
+
+    if (stick || force) scrollBottom(false);
+    else els.feed.scrollTop = prevTop;
+    updateJump();
+  }
+
+  /* ── 보내기 ─────────────────────────────────────────────────────────── */
+  function mentionTarget(text) {
+    if (/@\s*(GOODHOLY|굿홀리|good\s*holy)/i.test(text)) return 'p_goodholy';
+    if (/@\s*(P클|피클|pkl)/i.test(text)) return 'p_pkl';
+    return null;
+  }
+
+  function send() {
+    var text = String(els.input.value || '').replace(/^\s+|\s+$/g, '');
+    if (!text) {
+      els.input.focus();
+      return;
+    }
+    if (!DB_URL || !ROOM) {
+      toast('방에 들어간 뒤에 보낼 수 있어요');
+      return;
+    }
+
+    var ts = Date.now();
+    var msgId = uid('m_');
+    var target = mentionTarget(text);
+    var asTask = directive || !!target;
+    var assignee = target || 'p_pkl';
+
+    var patch = {};          /* Firebase 로 보낼 것 (시각은 서버 시각) */
+    var local = {};          /* 화면에 바로 그릴 것 (시각은 이 기기 시각) */
+
+    var msg = { id: msgId, author: me, type: 'text', text: text };
+    var wireMsg = { id: msgId, author: me, type: 'text', text: text, ts: SV_TS };
+    msg.ts = ts;
+
+    if (asTask) {
+      var taskId = uid('t_');
+      msg.isTask = true;
+      msg.taskId = taskId;
+      wireMsg.isTask = true;
+      wireMsg.taskId = taskId;
+      patch['tasks/' + taskId] = {
+        id: taskId,
+        title: text,
+        status: 'queued',
+        assignee: assignee,
+        createdBy: me,
+        msgId: msgId,
+        dispatchRequested: true,
+        createdAt: SV_TS,
+        updatedAt: SV_TS
+      };
+      local['tasks/' + taskId] = {
+        id: taskId,
+        title: text,
+        status: 'queued',
+        assignee: assignee,
+        createdBy: me,
+        msgId: msgId,
+        dispatchRequested: true,
+        createdAt: ts,
+        updatedAt: ts
+      };
+    }
+
+    patch['messages/' + msgId] = wireMsg;
+    local['messages/' + msgId] = msg;
+
+    applyLocal(local);
+    els.input.value = '';
+    autoGrow();
+    syncSendBtn();
+
+    if (directive) {
+      directive = false;
+      els.chipMode.setAttribute('aria-pressed', 'false');
+    }
+    sig = '';
+    render(true);
+    scrollBottom(true);
+
+    if (asTask) {
+      toast('지시로 접수했어요 · ' + person(assignee).name + ' 대기');
+    }
+    postPatch(patch);
+  }
+
+  function autoGrow() {
+    var input = els.input;
+    input.style.height = 'auto';
+    input.style.height = Math.min(Math.max(input.scrollHeight, 40), 118) + 'px';
+  }
+
+  function insertMention(mention) {
+    var input = els.input;
+    var value = input.value;
+    var at = typeof input.selectionStart === 'number' ? input.selectionStart : value.length;
+    var before = value.slice(0, at);
+    var after = value.slice(at);
+    var pad = (before && !/\s$/.test(before)) ? ' ' : '';
+    var add = mention + ' ';
+    input.value = before + pad + add + after;
+    var pos = (before + pad + add).length;
+    input.focus();
+    try { input.setSelectionRange(pos, pos); } catch (e) { /* 무시 */ }
+    autoGrow();
+    syncSendBtn();
+  }
+
+  function syncSendBtn() {
+    if (els.btnSend) els.btnSend.disabled = !String(els.input.value || '').trim();
+  }
+
+  /* ── Firebase ───────────────────────────────────────────────────────── */
+  function roomUrl(code) {
+    return DB_URL + '/rooms/' + encodeURIComponent(code) + '.json';
+  }
+
+  function getRoom(code) {
+    return fetch(roomUrl(code), {
+      method: 'GET',
+      cache: 'no-store',
+      headers: { 'Accept': 'application/json' }
+    }).then(function (res) {
+      if (res.status === 401 || res.status === 403) throw new Error('denied');
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return res.json();
+    });
+  }
+
+  function patchRoom(patch) {
+    return fetch(roomUrl(ROOM), {
+      method: 'PATCH',
+      cache: 'no-store',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch)
+    }).then(function (res) {
+      if (res.status === 401 || res.status === 403) throw new Error('denied');
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return res.json().catch(function () { return {}; });
+    });
+  }
+
+  function setConn(ok) {
+    connected = ok !== false;
+    updateHeader();
+  }
+
+  /* ── 보내지 못한 것 되살리기 ─────────────────────────────────────────── */
+  function rememberPending(patch) {
+    pending.push(patch);
+    store(pendingKey(), JSON.stringify(pending));
+  }
+
+  function loadPending() {
+    var arr = [];
+    try {
+      var parsed = JSON.parse(read(pendingKey()) || '[]');
+      if (Array.isArray(parsed)) arr = parsed.filter(isObj);
+    } catch (e) {
+      arr = [];
+    }
+    pending = arr;
+    if (pending.length) {
+      pending.forEach(function (p) { applyLocal(localOf(p)); });
+      sig = '';
+      render(true);
+    }
+  }
+
+  /* 보관해 둔 patch 의 시각은 서버 시각 표시라, 화면용으로는 이 기기 시각을 쓴다. */
+  function localOf(patch) {
+    var out = {};
+    Object.keys(patch || {}).forEach(function (path) {
+      var val = patch[path];
+      if (isObj(val) && isObj(val['.sv'])) {
+        out[path] = null;
+        return;
+      }
+      if (isObj(val) && (isObj(val.ts) || isObj(val.createdAt) || isObj(val.updatedAt))) {
+        var copy = {};
+        Object.keys(val).forEach(function (k) { copy[k] = val[k]; });
+        var fallback = Date.now();
+        if (isObj(val.ts)) copy.ts = fallback;
+        if (isObj(val.createdAt)) copy.createdAt = fallback;
+        if (isObj(val.updatedAt)) copy.updatedAt = fallback;
+        out[path] = copy;
+        return;
+      }
+      out[path] = val;
+    });
+    return out;
+  }
+
+  function postPatch(patch) {
+    posting++;
+    return patchRoom(patch).then(function () {
+      posting--;
+      lastWriteAt = Date.now();
+      setConn(true);
+      return true;
+    }).catch(function (err) {
+      posting--;
+      setConn(false);
+      rememberPending(patch);
+      if (err && err.message === 'denied') {
+        noticeDenied();
+      } else {
+        toast('연결이 끊겨 저장하지 못했어요 · 다시 보낼게요');
+      }
+      return false;
+    });
+  }
+
+  function flushPending() {
+    if (!pending.length || posting || !ROOM) return;
+    var merged = {};
+    pending.forEach(function (p) {
+      Object.keys(p).forEach(function (k) { merged[k] = p[k]; });
+    });
+    pending = [];
+    drop(pendingKey());
+    postPatch(merged);
+  }
+
+  function noticeDenied() {
+    if (deniedNoticed) return;
+    deniedNoticed = true;
+    toast('이 방에 쓸 권한이 없어요 · Firebase 규칙을 확인해 주세요');
+  }
+
+  function poll() {
+    if (!DB_URL || !ROOM || document.hidden) return;
+    getRoom(ROOM).then(function (json) {
+      if (posting) return;               /* 저장 중인 내 메시지를 덮지 않는다 */
+      /* 방금 쓴 직후에 읽힌 옛 데이터로 내 메시지를 지우지 않는다. */
+      if (lastWriteAt && Date.now() - lastWriteAt < 1000) return;
+      if (!isObj(json)) return;
+      db = normalize(json);
+      if (hasPending()) pending.forEach(function (p) { applyLocal(localOf(p)); });
+      setConn(true);
+      deniedNoticed = false;
+      render(false);
+      flushPending();
+    }).catch(function (err) {
+      setConn(false);
+      if (err && err.message === 'denied') noticeDenied();
+    });
+  }
+
+  function startPolling() {
+    stopPolling();
+    timer = setInterval(poll, POLL_MS);
+  }
+
+  function stopPolling() {
+    if (timer) {
+      clearInterval(timer);
+      timer = null;
+    }
+  }
+
+  /* ── 비밀 방 코드 잠금 ───────────────────────────────────────────────── */
+  function setGateBusy(busy) {
+    unlocking = !!busy;
+    if (els.gateSubmit) {
+      els.gateSubmit.disabled = !!busy;
+      els.gateSubmit.textContent = busy ? '확인 중…' : '입장하기';
+    }
+    if (els.gateInput) els.gateInput.disabled = !!busy;
+  }
+
+  function gateError(message) {
+    if (!els.gateError) return;
+    els.gateError.textContent = message || '';
+    els.gateError.hidden = !message;
+  }
+
+  function showGate(message) {
+    if (els.gate) els.gate.hidden = false;
+    gateError(message || '');
+    setGateBusy(false);
+    if (els.gateInput) {
+      els.gateInput.type = 'password';
+      if (els.gateEye) {
+        els.gateEye.setAttribute('aria-pressed', 'false');
+        els.gateEye.textContent = '👁';
+      }
+      setTimeout(function () { try { els.gateInput.focus(); } catch (e) { /* 무시 */ } }, 60);
+    }
+    if (els.gateFoot) {
+      els.gateFoot.textContent = '코드를 모르면 방장(야야야)에게 물어보세요.';
+    }
+  }
+
+  function hideGate() {
+    if (els.gate) els.gate.hidden = true;
+    gateError('');
+  }
+
+  function codeProblem(code) {
+    if (!code) return '방 코드를 입력해 주세요';
+    if (code.length < MIN_CODE) return '방 코드는 ' + MIN_CODE + '자 이상이에요';
+    if (!CODE_RE.test(code)) return '영문 · 숫자 · - _ 만 쓸 수 있어요';
+    return '';
+  }
+
+  function tryUnlock(rawCode, fromStore) {
+    if (unlocking || !els.gate) return;
+    var code = String(rawCode || '').replace(/^\s+|\s+$/g, '');
+
+    var problem = codeProblem(code);
+    if (problem) {
+      if (fromStore) {
+        drop(LS_CODE);
+        showGate('저장된 방 코드로 들어가지 못했어요. 코드를 다시 입력해 주세요.');
+      } else {
+        gateError(problem);
+      }
+      return;
+    }
+
+    if (!DB_URL) {
+      showGate('설정(config.js)에 databaseURL 이 없어요');
+      return;
+    }
+
+    gateError('');
+    setGateBusy(true);
+
+    getRoom(code).then(function (json) {
+      setGateBusy(false);
+      if (!isObj(json)) {
+        if (fromStore) drop(LS_CODE);
+        if (els.gate) els.gate.hidden = false;
+        gateError(fromStore
+          ? '저장된 방 코드로 방을 찾지 못했어요. 다시 입력해 주세요.'
+          : '코드가 맞지 않아요 · 그런 방이 없어요');
+        if (fromStore && els.gateInput) {
+          setTimeout(function () { try { els.gateInput.focus(); } catch (e) { /* 무시 */ } }, 60);
+        }
+        return;
+      }
+      enterRoom(code, json);
+    }).catch(function (err) {
+      setGateBusy(false);
+      if (err && err.message === 'denied') {
+        gateError('이 방을 읽을 권한이 없어요 · 방 코드를 확인해 주세요');
+      } else {
+        gateError('연결을 확인해 주세요 · 잠시 뒤 다시 시도');
+      }
+    });
+  }
+
+  function enterRoom(code, json) {
+    ROOM = code;
+    store(LS_CODE, code);
+    hideGate();
+
+    db = normalize(json);
+    connected = true;
+    lastWriteAt = 0;
+    deniedNoticed = false;
+    me = resolveMe();
+    loadPending();
+    updateIdentity();
+    updateHeader();
+    sig = '';
+    render(true);
+    scrollBottom(false);
+    syncSendBtn();
+
+    poll();
+    startPolling();
+
+    if (els.gateInput) els.gateInput.value = '';
+    if (window.matchMedia && !window.matchMedia('(pointer: coarse)').matches) {
+      try { els.input.focus(); } catch (e) { /* 무시 */ }
+    }
+  }
+
+  function lockRoom() {
+    stopPolling();
+    drop(LS_CODE);
+    ROOM = '';
+    pending = [];
+    db = normalize(null);
+    sig = '';
+    connected = false;
+    if (els.feed) els.feed.textContent = '';
+    if (els.btnJump) els.btnJump.hidden = true;
+    if (els.sheetWrap) els.sheetWrap.hidden = true;
+    showGate('');
+    if (els.gateFoot) els.gateFoot.textContent = '잠갔어요 · 방 코드를 넣으면 다시 들어옵니다';
+    toast('잠갔어요');
+  }
+
+  /* ── 테마 ───────────────────────────────────────────────────────────── */
+  function preferredTheme() {
+    var saved = read(LS_THEME);
+    if (saved === 'dark' || saved === 'light') return saved;
+    try {
+      if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) return 'dark';
+    } catch (e) { /* 무시 */ }
+    return 'light';
+  }
+
+  function applyTheme(theme) {
+    document.documentElement.setAttribute('data-theme', theme);
+    if (els.themeIcon) els.themeIcon.textContent = theme === 'dark' ? '☀️' : '🌙';
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', theme === 'dark' ? '#17181B' : '#FFFFFF');
+  }
+
+  function toggleTheme() {
+    var next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    applyTheme(next);
+    store(LS_THEME, next);
+  }
+
+  /* ── 프로필 시트 ─────────────────────────────────────────────────────── */
+  function openSheet() {
+    if (!ROOM) return;
+    var list = els.sheetList;
+    list.textContent = '';
+    list.setAttribute('role', 'radiogroup');
+
+    var ids = ORDER.slice();
+    Object.keys(db.pickles || {}).forEach(function (id) {
+      if (ids.indexOf(id) === -1) ids.push(id);
+    });
+
+    ids.forEach(function (id) {
+      var p = person(id);
+      var row = el('button', 'who');
+      row.type = 'button';
+      row.setAttribute('role', 'radio');
+      row.setAttribute('aria-checked', id === me ? 'true' : 'false');
+
+      var av = el('span', 'who-avatar' + (p.kind === 'pickle' ? ' is-pickle' : ''));
+      av.style.background = p.bg;
+      av.style.color = p.fg;
+      av.textContent = p.glyph;
+      av.setAttribute('aria-hidden', 'true');
+
+      var txt = el('span', 'who-text');
+      var name = el('span', 'who-name');
+      name.textContent = p.name;
+      var role = el('span', 'who-role');
+      role.textContent = p.role || (p.kind === 'pickle' ? '피클' : '사람');
+      txt.appendChild(name);
+      txt.appendChild(role);
+
+      var check = el('span', 'who-check');
+      check.textContent = '✓';
+      check.hidden = id !== me;
+
+      row.appendChild(av);
+      row.appendChild(txt);
+      row.appendChild(check);
+      row.addEventListener('click', function () { chooseMe(id); });
+      list.appendChild(row);
+    });
+
+    els.sheetWrap.hidden = false;
+    els.mePill.setAttribute('aria-expanded', 'true');
+    if (els.sheetClose) els.sheetClose.focus();
+  }
+
+  function closeSheet() {
+    els.sheetWrap.hidden = true;
+    els.mePill.setAttribute('aria-expanded', 'false');
+    els.mePill.focus();
+  }
+
+  function chooseMe(id) {
+    me = id;
+    store(LS_ME, id);
+    closeSheet();
+    updateIdentity();
+    sig = '';
+    render(false);
+  }
+
+  /* ── 토스트 ─────────────────────────────────────────────────────────── */
+  function toast(message) {
+    if (!els.toast) return;
+    els.toast.textContent = message;
+    els.toast.hidden = false;
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { els.toast.hidden = true; }, 2800);
+  }
+
+  /* ── 시작 ───────────────────────────────────────────────────────────── */
+  function resolveMe() {
+    var saved = read(LS_ME);
+    if (saved && (ORDER.indexOf(saved) !== -1 || (isObj(db.pickles) && isObj(db.pickles[saved])))) {
+      return saved;
+    }
+    return 'u_yayaya';
+  }
+
+  function bindGate() {
+    els.gateForm.addEventListener('submit', function (e) {
+      e.preventDefault();
+      if (unlocking) return;
+      tryUnlock(els.gateInput.value, false);
+    });
+
+    els.gateEye.addEventListener('click', function () {
+      var show = els.gateInput.type === 'password';
+      els.gateInput.type = show ? 'text' : 'password';
+      els.gateEye.setAttribute('aria-pressed', show ? 'true' : 'false');
+      els.gateEye.textContent = show ? '🙈' : '👁';
+      try { els.gateInput.focus(); } catch (e) { /* 무시 */ }
+    });
+
+    els.gateInput.addEventListener('input', function () {
+      if (!els.gateError.hidden) gateError('');
+    });
+  }
+
+  function bindChat() {
+    els.btnSend.addEventListener('click', send);
+
+    els.input.addEventListener('input', function () {
+      autoGrow();
+      syncSendBtn();
+    });
+
+    els.input.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        send();
+      }
+    });
+
+    els.input.addEventListener('focus', function () {
+      setTimeout(function () { scrollBottom(false); }, 120);
+    });
+
+    els.chips.addEventListener('click', function (e) {
+      var nail = e.target;
+      var chip = nail && nail.closest ? nail.closest('[data-mention]') : null;
+      if (chip) insertMention(chip.getAttribute('data-mention'));
+    });
+
+    els.chipMode.addEventListener('click', function () {
+      directive = !directive;
+      els.chipMode.setAttribute('aria-pressed', directive ? 'true' : 'false');
+      toast(directive ? '⚡ 지시 모드 켜짐 · 보내는 메시지가 지시로 접수돼요' : '지시 모드 꺼짐');
+      els.input.focus();
+    });
+
+    els.btnTheme.addEventListener('click', toggleTheme);
+    els.btnLock.addEventListener('click', lockRoom);
+    els.mePill.addEventListener('click', openSheet);
+    els.sheetClose.addEventListener('click', closeSheet);
+    els.sheetDim.addEventListener('click', closeSheet);
+
+    if (els.btnJump) {
+      els.btnJump.addEventListener('click', function () { scrollBottom(true); });
+      els.feed.addEventListener('scroll', updateJump, { passive: true });
+    }
+
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && !els.sheetWrap.hidden) {
+        closeSheet();
+        return;
+      }
+      /* 입력 중이 아닐 때만 단축키 */
+      var tag = (e.target && e.target.tagName) || '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || e.isComposing) return;
+      if (e.key === 't' || e.key === 'T') toggleTheme();
+    });
+
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden) {
+        poll();
+        flushPending();
+      }
+    });
+
+    window.addEventListener('online', function () { poll(); flushPending(); });
+    window.addEventListener('focus', function () { if (!document.hidden) poll(); });
+  }
+
+  function boot() {
+    els = {
+      head: document.querySelector('.room-head'),
+      feed: document.getElementById('chatFeed'),
+      memberCount: document.getElementById('memberCount'),
+      connPill: document.getElementById('connPill'),
+      connText: document.getElementById('connText'),
+      btnTheme: document.getElementById('btnTheme'),
+      themeIcon: document.getElementById('themeIcon'),
+      btnLock: document.getElementById('btnLock'),
+      mePill: document.getElementById('mePill'),
+      meAvatar: document.getElementById('meAvatar'),
+      meName: document.getElementById('meName'),
+      headHint: document.getElementById('headHint'),
+      chips: document.getElementById('chips'),
+      chipMode: document.getElementById('chipMode'),
+      input: document.getElementById('input'),
+      btnSend: document.getElementById('btnSend'),
+      btnJump: document.getElementById('btnJump'),
+      sendAs: document.getElementById('sendAs'),
+      sheetWrap: document.getElementById('sheetWrap'),
+      sheetDim: document.getElementById('sheetDim'),
+      sheetList: document.getElementById('sheetList'),
+      sheetClose: document.getElementById('sheetClose'),
+      toast: document.getElementById('toast'),
+      gate: document.getElementById('roomGate'),
+      gateForm: document.getElementById('gateForm'),
+      gateInput: document.getElementById('gateInput'),
+      gateEye: document.getElementById('gateEye'),
+      gateError: document.getElementById('gateError'),
+      gateSubmit: document.getElementById('gateSubmit'),
+      gateFoot: document.getElementById('gateFoot')
+    };
+
+    applyTheme(preferredTheme());
+    db = normalize(null);
+    updateIdentity();
+    updateHeader();
+    render(true);
+
+    bindChat();
+    bindGate();
+    syncSendBtn();
+
+    if (!DB_URL) {
+      showGate('설정(config.js)에 databaseURL 이 없어요');
+      return;
+    }
+
+    /* 저장된 방 코드가 있으면 바로 들어가 본다. */
+    var saved = read(LS_CODE) || '';
+    if (saved) tryUnlock(saved, true);
+    else showGate('');
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot);
+  } else {
+    boot();
+  }
+})();

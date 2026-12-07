@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="ko" data-wide>
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>합동 비서실 카톡방 · 웹</title>
+<meta name="description" content="합동 비서실 카톡방 — 비밀 방 코드로 들어오는 웹 버전." />
+<meta name="color-scheme" content="light dark" />
+<meta name="theme-color" content="#ffffff" />
+<meta name="robots" content="noindex, nofollow" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23FEE500'/%3E%3Cpath d='M8 12.5c0-2.5 3.6-4.5 8-4.5s8 2 8 4.5-3.6 4.5-8 4.5c-.8 0-1.6-.05-2.3-.15L10 19l.7-3.1C8.6 14.9 8 13.8 8 12.5z' fill='%233B1E00'/%3E%3C/svg%3E" />
+<link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23FEE500'/%3E%3Cpath d='M8 12.5c0-2.5 3.6-4.5 8-4.5s8 2 8 4.5-3.6 4.5-8 4.5c-.8 0-1.6-.05-2.3-.15L10 19l.7-3.1C8.6 14.9 8 13.8 8 12.5z' fill='%233B1E00'/%3E%3C/svg%3E" />
+<link rel="stylesheet" href="./styles.css" />
+</head>
+
+<body>
+<div class="room">
+
+  <!-- ── 상단 헤더 ── -->
+  <header class="room-head">
+    <div class="head-main">
+      <span class="head-mark" aria-hidden="true">💬</span>
+      <h1 class="head-title">합동 비서실</h1>
+      <span class="member-count" id="memberCount" title="함께 있는 사람">4</span>
+      <span class="conn-pill" id="connPill" title="실시간 연결 상태">
+        <span class="conn-dot" id="connDot"></span><span id="connText">실시간</span>
+      </span>
+
+      <span class="head-spacer"></span>
+
+      <button class="icon-btn" id="btnTheme" type="button" aria-label="테마 전환" title="테마 전환 (T)">
+        <span id="themeIcon">🌙</span>
+      </button>
+      <button class="icon-btn" id="btnLock" type="button" aria-label="잠금 · 방 변경" title="잠금 · 방 변경">
+        <span aria-hidden="true">🔒</span>
+      </button>
+    </div>
+
+    <div class="head-sub">
+      <button class="me-pill" id="mePill" type="button" aria-haspopup="dialog" aria-expanded="false" title="내 프로필 바꾸기">
+        <span class="me-avatar" id="meAvatar">야</span>
+        <span class="me-label">내 프로필: <b id="meName">야야야</b></span>
+        <span class="me-caret" aria-hidden="true">▾</span>
+      </button>
+      <span class="head-hint" id="headHint">방장</span>
+    </div>
+  </header>
+
+  <!-- ── 대화 ── -->
+  <main class="chat" id="chatFeed" role="log" aria-live="polite" aria-label="합동 비서실 대화"></main>
+
+  <button class="jump-latest" id="btnJump" type="button" hidden>↓ 최신</button>
+
+  <!-- ── 입력창 ── -->
+  <footer class="composer">
+    <div class="chips" id="chips">
+      <button class="chip" type="button" data-mention="@P클">@P클</button>
+      <button class="chip" type="button" data-mention="@GOODHOLY">@GOODHOLY</button>
+      <button class="chip chip-mode" id="chipMode" type="button" aria-pressed="false">⚡ 지시 모드</button>
+    </div>
+
+    <div class="composer-row">
+      <textarea id="input" rows="1" placeholder="메시지나 시킬 일을 입력하세요 (@P클, @GOODHOLY)" aria-label="메시지 입력" autocomplete="off"></textarea>
+      <button class="btn-send" id="btnSend" type="button">전송</button>
+    </div>
+
+    <div class="composer-foot">
+      <span id="sendAs">야야야로 보내기</span>
+      <span class="foot-tip">@ 로 부르면 지시로 접수돼요</span>
+    </div>
+  </footer>
+
+  <!-- ── 프로필 선택 시트 ── -->
+  <div class="sheet-wrap" id="sheetWrap" hidden>
+    <div class="sheet-dim" id="sheetDim"></div>
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+      <div class="sheet-grab" aria-hidden="true"></div>
+      <h2 class="sheet-title" id="sheetTitle">누구로 말할까요?</h2>
+      <p class="sheet-sub">고른 프로필로 메시지가 올라가요. 이 브라우저에 기억해요.</p>
+      <div class="sheet-list" id="sheetList"></div>
+      <button class="sheet-close" id="sheetClose" type="button">닫기</button>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" hidden></div>
+</div>
+
+<!-- ───────────────────────────── 비밀 방 코드 잠금 ───────────────────────────── -->
+<div class="gate" id="roomGate">
+  <div class="gate-card" role="dialog" aria-modal="true" aria-labelledby="gateTitle">
+    <div class="gate-mark" aria-hidden="true">🔐</div>
+    <h2 class="gate-title" id="gateTitle">비밀 방 코드</h2>
+    <p class="gate-sub">합동 비서실에 들어가려면 방 코드를 입력하세요.<br />코드는 이 브라우저에만 저장돼요.</p>
+
+    <form class="gate-form" id="gateForm" autocomplete="off" novalidate>
+      <label class="gate-field">
+        <span class="sr-only">비밀 방 코드</span>
+        <input id="gateInput" type="password" inputmode="text" autocapitalize="off"
+               autocorrect="off" spellcheck="false" maxlength="60"
+               placeholder="방 코드" aria-describedby="gateError" />
+        <button class="gate-eye" id="gateEye" type="button" aria-label="코드 보기" aria-pressed="false">👁</button>
+      </label>
+      <p class="gate-error" id="gateError" role="alert" hidden></p>
+      <button class="gate-btn" id="gateSubmit" type="submit">입장하기</button>
+    </form>
+
+    <p class="gate-foot" id="gateFoot"></p>
+  </div>
+</div>
+
+<noscript>
+  <div class="noscript">합동 비서실은 JavaScript 가 필요합니다. 브라우저 설정에서 JavaScript 를 켜 주세요.</div>
+</noscript>
+
+<script src="./config.js"></script>
+<script src="./app.js"></script>
+</body>
+</html>
