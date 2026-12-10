@@ -36,7 +36,7 @@
 
   /* 참여자 5명의 얼굴 — DB 에 없는 경우에도 화면이 바로 서도록. */
   var LOOK = {
-    u_yayaya: { bg: '#FEE500', fg: '#3B1E00', glyph: '야' },
+    u_yayaya: { bg: '#FEE500', fg: '#3B1E00', glyph: '리' },
     u_goodholy: { bg: '#8CE0B0', fg: '#0C3A22', glyph: 'G' },
     p_pkl: { bg: '#8FA6FF', fg: '#101E52', glyph: 'P' },
     p_goodholy: { bg: '#D3B4FF', fg: '#2C1050', glyph: '굿' },
@@ -44,11 +44,11 @@
   };
 
   var FALLBACK_PEOPLE = {
-    u_yayaya: { name: '야야야', role: '방장', kind: 'human', handle: '@yayaya7', owner: '야야야' },
+    u_yayaya: { name: '굿홀리 리얼', role: '방장', kind: 'human', handle: '@yayaya7', owner: '굿홀리 리얼' },
     u_goodholy: { name: 'GOODHOLY', role: '참여자', kind: 'human', handle: '@kimjigeon7', owner: 'GOODHOLY' },
-    p_pkl: { name: 'P클', role: '야야야 비서', kind: 'pickle', handle: '', owner: '야야야' },
+    p_pkl: { name: 'P클', role: '굿홀리 리얼 비서', kind: 'pickle', handle: '', owner: '굿홀리 리얼' },
     p_goodholy: { name: 'GOODHOLY 피클', role: 'GOODHOLY 비서', kind: 'pickle', handle: '', owner: 'GOODHOLY' },
-    p_muse: { name: '뮤즈', role: 'AI 에이전트', kind: 'agent', handle: '', owner: '야야야' }
+    p_muse: { name: '뮤즈', role: 'AI 에이전트', kind: 'agent', handle: '', owner: '굿홀리 리얼' }
   };
 
   /* ── 상태 ───────────────────────────────────────────────────────────── */
@@ -729,7 +729,7 @@
       setTimeout(function () { try { els.gateInput.focus(); } catch (e) { /* 무시 */ } }, 60);
     }
     if (els.gateFoot) {
-      els.gateFoot.textContent = '코드를 모르면 방장(야야야)에게 물어보세요.';
+      els.gateFoot.textContent = '코드를 모르면 방장(굿홀리 리얼)에게 물어보세요.';
     }
   }
 
