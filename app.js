@@ -32,21 +32,23 @@
   var SV_TS = { '.sv': 'timestamp' };
 
   var WEEK = ['일', '월', '화', '수', '목', '금', '토'];
-  var ORDER = ['u_yayaya', 'u_goodholy', 'p_pkl', 'p_goodholy'];
+  var ORDER = ['u_yayaya', 'u_goodholy', 'p_pkl', 'p_goodholy', 'p_muse'];
 
-  /* 참여자 4명의 얼굴 — DB 에 없는 경우에도 화면이 바로 서도록. */
+  /* 참여자 5명의 얼굴 — DB 에 없는 경우에도 화면이 바로 서도록. */
   var LOOK = {
     u_yayaya: { bg: '#FEE500', fg: '#3B1E00', glyph: '야' },
     u_goodholy: { bg: '#8CE0B0', fg: '#0C3A22', glyph: 'G' },
     p_pkl: { bg: '#8FA6FF', fg: '#101E52', glyph: 'P' },
-    p_goodholy: { bg: '#D3B4FF', fg: '#2C1050', glyph: '굿' }
+    p_goodholy: { bg: '#D3B4FF', fg: '#2C1050', glyph: '굿' },
+    p_muse: { bg: '#FFB3D1', fg: '#4D0A28', glyph: '뮤' }
   };
 
   var FALLBACK_PEOPLE = {
     u_yayaya: { name: '야야야', role: '방장', kind: 'human', handle: '@yayaya7', owner: '야야야' },
     u_goodholy: { name: 'GOODHOLY', role: '참여자', kind: 'human', handle: '@kimjigeon7', owner: 'GOODHOLY' },
     p_pkl: { name: 'P클', role: '야야야 비서', kind: 'pickle', handle: '', owner: '야야야' },
-    p_goodholy: { name: 'GOODHOLY 피클', role: 'GOODHOLY 비서', kind: 'pickle', handle: '', owner: 'GOODHOLY' }
+    p_goodholy: { name: 'GOODHOLY 피클', role: 'GOODHOLY 비서', kind: 'pickle', handle: '', owner: 'GOODHOLY' },
+    p_muse: { name: '뮤즈', role: 'AI 에이전트', kind: 'agent', handle: '', owner: '야야야' }
   };
 
   /* ── 상태 ───────────────────────────────────────────────────────────── */
@@ -109,6 +111,11 @@
 
   function hasPending() {
     return pending.length > 0;
+  }
+
+  /* 피클·AI 에이전트는 사람이 아닌 말풍선 모양(둥근 사각형)으로 그린다. */
+  function isBot(kind) {
+    return kind === 'pickle' || kind === 'agent';
   }
 
   function store(key, value) {
@@ -209,7 +216,7 @@
     els.meAvatar.style.background = p.bg;
     els.meAvatar.style.color = p.fg;
     els.meName.textContent = p.name;
-    els.headHint.textContent = p.role || (p.kind === 'pickle' ? '피클' : '사람');
+    els.headHint.textContent = p.role || (isBot(p.kind) ? '피클' : '사람');
     els.sendAs.textContent = p.name + '로 보내기';
   }
 
@@ -328,7 +335,7 @@
     var row = el('div', 'msg' + (mine ? ' mine' : ''));
 
     if (!mine) {
-      var av = el('span', 'avatar' + (p.kind === 'pickle' ? ' is-pickle' : '')
+      var av = el('span', 'avatar' + (isBot(p.kind) ? ' is-pickle' : '')
         + (p.known ? '' : ' is-unknown'));
       av.style.background = p.bg;
       av.style.color = p.fg;
@@ -436,6 +443,7 @@
 
   /* ── 보내기 ─────────────────────────────────────────────────────────── */
   function mentionTarget(text) {
+    if (/@\s*(뮤즈|muse)/i.test(text)) return 'p_muse';
     if (/@\s*(GOODHOLY|굿홀리|good\s*holy)/i.test(text)) return 'p_goodholy';
     if (/@\s*(P클|피클|pkl)/i.test(text)) return 'p_pkl';
     return null;
@@ -869,7 +877,7 @@
       row.setAttribute('role', 'radio');
       row.setAttribute('aria-checked', id === me ? 'true' : 'false');
 
-      var av = el('span', 'who-avatar' + (p.kind === 'pickle' ? ' is-pickle' : ''));
+      var av = el('span', 'who-avatar' + (isBot(p.kind) ? ' is-pickle' : ''));
       av.style.background = p.bg;
       av.style.color = p.fg;
       av.textContent = p.glyph;
@@ -879,7 +887,7 @@
       var name = el('span', 'who-name');
       name.textContent = p.name;
       var role = el('span', 'who-role');
-      role.textContent = p.role || (p.kind === 'pickle' ? '피클' : '사람');
+      role.textContent = p.role || (isBot(p.kind) ? '피클' : '사람');
       txt.appendChild(name);
       txt.appendChild(role);
 
