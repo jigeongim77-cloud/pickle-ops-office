@@ -32,12 +32,13 @@
   var SV_TS = { '.sv': 'timestamp' };
 
   var WEEK = ['일', '월', '화', '수', '목', '금', '토'];
-  var ORDER = ['u_yayaya', 'u_goodholy', 'p_pkl', 'p_goodholy', 'p_muse'];
+  var ORDER = ['u_yayaya', 'u_goodholy', 'u_jaekyung', 'p_pkl', 'p_goodholy', 'p_muse'];
 
-  /* 참여자 5명의 얼굴 — DB 에 없는 경우에도 화면이 바로 서도록. */
+  /* 참여자 6명의 얼굴 — DB 에 없는 경우에도 화면이 바로 서도록. */
   var LOOK = {
     u_yayaya: { bg: '#FEE500', fg: '#3B1E00', glyph: '리' },
     u_goodholy: { bg: '#8CE0B0', fg: '#0C3A22', glyph: 'G' },
+    u_jaekyung: { bg: '#B8E0FF', fg: '#0A355C', glyph: '재' },
     p_pkl: { bg: '#8FA6FF', fg: '#101E52', glyph: 'P' },
     p_goodholy: { bg: '#D3B4FF', fg: '#2C1050', glyph: '굿' },
     p_muse: { bg: '#FFB3D1', fg: '#4D0A28', glyph: '뮤' }
@@ -46,6 +47,7 @@
   var FALLBACK_PEOPLE = {
     u_yayaya: { name: '굿홀리 리얼', role: '방장', kind: 'human', handle: '@yayaya7', owner: '굿홀리 리얼' },
     u_goodholy: { name: 'GOODHOLY', role: '참여자', kind: 'human', handle: '@kimjigeon7', owner: 'GOODHOLY' },
+    u_jaekyung: { name: '김재경', role: '참여자', kind: 'human', handle: '', owner: '김재경' },
     p_pkl: { name: 'P클', role: '굿홀리 리얼 비서', kind: 'pickle', handle: '', owner: '굿홀리 리얼' },
     p_goodholy: { name: 'GOODHOLY 피클', role: 'GOODHOLY 비서', kind: 'pickle', handle: '', owner: 'GOODHOLY' },
     p_muse: { name: '뮤즈', role: 'AI 에이전트', kind: 'agent', handle: '', owner: '굿홀리 리얼' }
