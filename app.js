@@ -11,6 +11,9 @@
      방을 함께 봅니다.
    · @멘션·지시 모드 메시지는 tasks/{id}(status: queued, dispatchRequested: true)
      로 함께 올라갑니다. 5분 큐 감시(합동 비서실 큐 감시)가 그 지시를 집어 갑니다.
+   · 한 메시지에 여러 비서를 태그하면(@메론 @뮤즈 …) 태그된 사람마다
+     tasks/{id}_1, tasks/{id}_2 … 를 따로 만들어 한 메시지가 여러 일감을 갖습니다.
+     메시지에는 taskId(첫 담당, 예전 화면 호환)와 taskIds(전체)를 함께 남깁니다.
    · 시간 값은 Firebase 서버 시각({".sv":"timestamp"})으로 저장해서, 기기마다
      시계가 달라도 대화 순서가 어긋나지 않습니다.
    · 사용자 글은 전부 textContent 로만 그립니다(innerHTML 금지).
@@ -227,6 +230,39 @@
   }
 
   /* ── 대화 목록 ───────────────────────────────────────────────────────── */
+  function taskOrder(a, b) {
+    var ta = Number(a.createdAt || a.updatedAt) || 0;
+    var tb = Number(b.createdAt || b.updatedAt) || 0;
+    if (ta !== tb) return ta - tb;
+    return String(a.id || '') < String(b.id || '') ? -1
+      : (String(a.id || '') > String(b.id || '') ? 1 : 0);
+  }
+
+  /* 한 메시지에 연결된 일감 전부 — 다중 멘션이면 담당 수만큼 있다. */
+  function tasksOfMessage(mid, m, tasks, byMsg) {
+    var list = [];
+    var add = function (t) {
+      if (!isObj(t)) return;
+      for (var i = 0; i < list.length; i++) {
+        if (list[i] === t || String(list[i].id || '') === String(t.id || '')) return;
+      }
+      list.push(t);
+    };
+    (byMsg[String(mid)] || []).forEach(add);
+    if (m && Array.isArray(m.taskIds)) {
+      m.taskIds.forEach(function (tid) { add(tasks[String(tid)]); });
+    }
+    if (m && m.taskId) add(tasks[String(m.taskId)]);
+    list.sort(taskOrder);
+    return list;
+  }
+
+  /* 상태 배지·화면 갱신 서명에 쓰는 값 — 일감이 여럿이면 상태도 여럿. */
+  function statusSummary(list, fallback) {
+    if (!list.length) return String(fallback || '');
+    return list.map(function (t) { return String(t.status || 'queued'); }).join('|');
+  }
+
   function buildItems() {
     var tasks = isObj(db.tasks) ? db.tasks : {};
     var messages = isObj(db.messages) ? db.messages : {};
@@ -236,13 +272,16 @@
 
     Object.keys(tasks).forEach(function (tid) {
       var t = tasks[tid];
-      if (isObj(t) && t.msgId) byMsg[String(t.msgId)] = t;
+      if (!isObj(t) || !t.msgId) return;
+      var key = String(t.msgId);
+      if (!byMsg[key]) byMsg[key] = [];
+      byMsg[key].push(t);
     });
 
     Object.keys(messages).forEach(function (mid) {
       var m = messages[mid];
       if (!isObj(m)) return;
-      var t = byMsg[mid] || (m.taskId && isObj(tasks[m.taskId]) ? tasks[m.taskId] : null);
+      var list = tasksOfMessage(mid, m, tasks, byMsg);
       seen[mid] = true;
       items.push({
         key: 'm:' + mid,
@@ -251,9 +290,10 @@
         author: String(m.author || m.actor || 'p_pkl'),
         text: String(m.text == null ? '' : m.text),
         sys: m.type === 'system' || m.type === 'result' || m.type === 'notice',
-        task: isObj(t) ? t : null,
-        status: isObj(t) ? String(t.status || 'queued') : String(m.status || ''),
-        isTask: m.isTask === true || !!t
+        task: list.length ? list[0] : null,
+        tasks: list,
+        status: statusSummary(list, m.status),
+        isTask: m.isTask === true || list.length > 0
       });
     });
 
@@ -271,6 +311,7 @@
         text: String(t.title || '(제목 없는 지시)'),
         sys: false,
         task: t,
+        tasks: [t],
         status: String(t.status || 'queued'),
         isTask: true
       });
@@ -307,30 +348,40 @@
     return wrap;
   }
 
-  function badge(it) {
-    var st = String(it.status || 'queued');
+  function oneBadge(task, fallbackStatus) {
+    var st = String((task && task.status) || fallbackStatus || 'queued');
     var b = el('span', 'badge');
-    if (st === 'done' || st === 'completed' || st === 'finished') {
+    var done = st === 'done' || st === 'completed' || st === 'finished';
+    var active = st === 'active' || st === 'running' || st === 'in_progress' || st === 'working';
+    if (done) {
       b.className = 'badge done';
       b.textContent = '✅ 완료';
-    } else if (st === 'active' || st === 'running' || st === 'in_progress' || st === 'working') {
+    } else if (active) {
       b.className = 'badge active';
       b.textContent = '⚡ 진행중';
     } else {
       b.className = 'badge queued';
       b.textContent = '⏳ 대기';
     }
-    if (it.task && it.task.assignee) {
-      b.title = person(it.task.assignee).name + ' 담당';
+    if (task && task.assignee) {
+      b.title = person(task.assignee).name + ' 담당'
+        + (done ? ' · 완료' : (active ? ' · 진행중' : ' · 대기'));
     }
     return b;
+  }
+
+  /* 담당이 여럿인 메시지는 배지를 담당 수만큼 그린다. */
+  function badgesOf(it) {
+    var list = (it && Array.isArray(it.tasks)) ? it.tasks : [];
+    if (!list.length) return [oneBadge(it ? it.task : null, it ? it.status : '')];
+    return list.map(function (t) { return oneBadge(t, ''); });
   }
 
   function noticeRow(it) {
     var wrap = el('div', 'notice');
     var inner = el('div', 'notice-inner');
     inner.textContent = it.text;
-    if (it.isTask) inner.appendChild(badge(it));
+    badgesOf(it).forEach(function (b) { inner.appendChild(b); });
     wrap.appendChild(inner);
     return wrap;
   }
@@ -360,7 +411,7 @@
     var line = el('div', 'msg-line');
     var bubble = el('div', 'bubble');
     bubble.textContent = it.text;
-    if (it.isTask) bubble.appendChild(badge(it));
+    if (it.isTask) badgesOf(it).forEach(function (b) { bubble.appendChild(b); });
 
     var time = el('span', 'msg-time');
     time.textContent = hhmm(it.ts);
@@ -448,13 +499,34 @@
   }
 
   /* ── 보내기 ─────────────────────────────────────────────────────────── */
+  /* 메시지에 적힌 비서 멘션을 전부 뽑는다 — 나온 순서대로, 중복 없이.
+     메론(김재경님 피클)은 사람 김재경(@김재경)과 겹치지 않게 '메론' · '김재경 피클' · '재경 피클' · 핸들로 부른다. */
+  var MENTION_RULES = [
+    { id: 'p_jaekyung', re: /@\s*(메론|김재경\s*피클|재경\s*피클|재경피클|alisu4)/i },
+    { id: 'p_muse', re: /@\s*(뮤즈|muse)/i },
+    { id: 'p_goodholy', re: /@\s*(GOODHOLY|굿홀리|good\s*holy)/i },
+    { id: 'p_pkl', re: /@\s*(P클|피클|pkl)/i }
+  ];
+
+  function mentionTargets(text) {
+    var s = String(text || '');
+    var hits = [];
+    MENTION_RULES.forEach(function (rule) {
+      var m = s.match(rule.re);
+      if (m) hits.push({ id: rule.id, at: m.index });
+    });
+    hits.sort(function (a, b) { return a.at - b.at; });
+    var out = [];
+    hits.forEach(function (h) {
+      if (out.indexOf(h.id) === -1) out.push(h.id);
+    });
+    return out;
+  }
+
+  /* 예전 화면·코드와의 호환: 맨 처음 태그된 한 명. */
   function mentionTarget(text) {
-    /* 메론(김재경님 피클)은 사람 김재경(@김재경)과 겹치지 않게 '메론' · '김재경 피클' · '재경 피클' · 핸들로 부른다. */
-    if (/@\s*(메론|김재경\s*피클|재경\s*피클|재경피클|alisu4)/i.test(text)) return 'p_jaekyung';
-    if (/@\s*(뮤즈|muse)/i.test(text)) return 'p_muse';
-    if (/@\s*(GOODHOLY|굿홀리|good\s*holy)/i.test(text)) return 'p_goodholy';
-    if (/@\s*(P클|피클|pkl)/i.test(text)) return 'p_pkl';
-    return null;
+    var list = mentionTargets(text);
+    return list.length ? list[0] : null;
   }
 
   function send() {
@@ -470,9 +542,8 @@
 
     var ts = Date.now();
     var msgId = uid('m_');
-    var target = mentionTarget(text);
-    var asTask = directive || !!target;
-    var assignee = target || 'p_pkl';
+    var targets = mentionTargets(text);
+    var asTask = directive || targets.length > 0;
 
     var patch = {};          /* Firebase 로 보낼 것 (시각은 서버 시각) */
     var local = {};          /* 화면에 바로 그릴 것 (시각은 이 기기 시각) */
@@ -480,35 +551,46 @@
     var msg = { id: msgId, author: me, type: 'text', text: text };
     var wireMsg = { id: msgId, author: me, type: 'text', text: text, ts: SV_TS };
     msg.ts = ts;
+    var who = targets.length ? targets : ['p_pkl'];
 
     if (asTask) {
-      var taskId = uid('t_');
+      var baseId = uid('t_');
+      var taskIds = [];
+      who.forEach(function (aid, i) {
+        /* 한 명만이면 예전과 같은 단일 ID, 여러 명이면 _1 · _2 … */
+        var taskId = who.length > 1 ? baseId + '_' + (i + 1) : baseId;
+        taskIds.push(taskId);
+        patch['tasks/' + taskId] = {
+          id: taskId,
+          title: text,
+          status: 'queued',
+          assignee: aid,
+          createdBy: me,
+          msgId: msgId,
+          dispatchRequested: true,
+          createdAt: SV_TS,
+          updatedAt: SV_TS
+        };
+        local['tasks/' + taskId] = {
+          id: taskId,
+          title: text,
+          status: 'queued',
+          assignee: aid,
+          createdBy: me,
+          msgId: msgId,
+          dispatchRequested: true,
+          createdAt: ts,
+          updatedAt: ts
+        };
+      });
       msg.isTask = true;
-      msg.taskId = taskId;
+      msg.taskId = taskIds[0];
       wireMsg.isTask = true;
-      wireMsg.taskId = taskId;
-      patch['tasks/' + taskId] = {
-        id: taskId,
-        title: text,
-        status: 'queued',
-        assignee: assignee,
-        createdBy: me,
-        msgId: msgId,
-        dispatchRequested: true,
-        createdAt: SV_TS,
-        updatedAt: SV_TS
-      };
-      local['tasks/' + taskId] = {
-        id: taskId,
-        title: text,
-        status: 'queued',
-        assignee: assignee,
-        createdBy: me,
-        msgId: msgId,
-        dispatchRequested: true,
-        createdAt: ts,
-        updatedAt: ts
-      };
+      wireMsg.taskId = taskIds[0];
+      if (taskIds.length > 1) {
+        msg.taskIds = taskIds;
+        wireMsg.taskIds = taskIds;
+      }
     }
 
     patch['messages/' + msgId] = wireMsg;
@@ -528,7 +610,8 @@
     scrollBottom(true);
 
     if (asTask) {
-      toast('지시로 접수했어요 · ' + person(assignee).name + ' 대기');
+      var names = who.map(function (id) { return person(id).name; }).join(', ');
+      toast('지시로 접수했어요 · ' + names + ' 대기');
     }
     postPatch(patch);
   }
