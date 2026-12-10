@@ -36,14 +36,14 @@
     'p_pkl', 'p_goodholy', 'p_jaekyung', 'p_muse'];
 
   /* 참여자 7명의 얼굴 — DB 에 없는 경우에도 화면이 바로 서도록.
-     김재경(사람, 연한 파랑 · 재)과 김재경 피클(민트 · 경)은 색과 글자 모두 다르게 둔다. */
+     김재경(사람, 연한 파랑 · 재)과 그 피클 메론(민트 · 메)은 색과 글자 모두 다르게 둔다. */
   var LOOK = {
     u_yayaya: { bg: '#FEE500', fg: '#3B1E00', glyph: '리' },
     u_goodholy: { bg: '#8CE0B0', fg: '#0C3A22', glyph: 'G' },
     u_jaekyung: { bg: '#B8E0FF', fg: '#0A355C', glyph: '재' },
     p_pkl: { bg: '#8FA6FF', fg: '#101E52', glyph: 'P' },
     p_goodholy: { bg: '#D3B4FF', fg: '#2C1050', glyph: '굿' },
-    p_jaekyung: { bg: '#C3FAE8', fg: '#0B4F3A', glyph: '경' },
+    p_jaekyung: { bg: '#C3FAE8', fg: '#0B4F3A', glyph: '메' },
     p_muse: { bg: '#FFB3D1', fg: '#4D0A28', glyph: '뮤' }
   };
 
@@ -53,7 +53,7 @@
     u_jaekyung: { name: '김재경', role: '참여자', kind: 'human', handle: '', owner: '김재경' },
     p_pkl: { name: 'P클', role: '굿홀리 리얼 비서', kind: 'pickle', handle: '', owner: '굿홀리 리얼' },
     p_goodholy: { name: 'GOODHOLY 피클', role: 'GOODHOLY 비서', kind: 'pickle', handle: '', owner: 'GOODHOLY' },
-    p_jaekyung: { name: '김재경 피클', role: 'AI', kind: 'pickle', handle: '@alisu4', owner: '김재경' },
+    p_jaekyung: { name: '메론', role: 'AI', kind: 'pickle', handle: '@alisu4', owner: '김재경' },
     p_muse: { name: '뮤즈', role: 'AI 에이전트', kind: 'agent', handle: '', owner: '굿홀리 리얼' }
   };
 
@@ -449,8 +449,8 @@
 
   /* ── 보내기 ─────────────────────────────────────────────────────────── */
   function mentionTarget(text) {
-    /* 김재경 피클은 사람 김재경(@김재경)과 겹치지 않게 '김재경 피클' · '재경 피클' · 핸들로만 부른다. */
-    if (/@\s*(김재경\s*피클|재경\s*피클|재경피클|alisu4)/i.test(text)) return 'p_jaekyung';
+    /* 메론(김재경님 피클)은 사람 김재경(@김재경)과 겹치지 않게 '메론' · '김재경 피클' · '재경 피클' · 핸들로 부른다. */
+    if (/@\s*(메론|김재경\s*피클|재경\s*피클|재경피클|alisu4)/i.test(text)) return 'p_jaekyung';
     if (/@\s*(뮤즈|muse)/i.test(text)) return 'p_muse';
     if (/@\s*(GOODHOLY|굿홀리|good\s*holy)/i.test(text)) return 'p_goodholy';
     if (/@\s*(P클|피클|pkl)/i.test(text)) return 'p_pkl';
