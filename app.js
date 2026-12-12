@@ -407,14 +407,22 @@
 
   function unreadCountFor(it) {
     if (!it || it.sys || !it.ts) return 0;
-    var pickles = isObj(db.pickles) ? db.pickles : {};
+    var members = allMemberIds();
     var receipts = isObj(db.readReceipts) ? db.readReceipts : {};
+    var lastSent = {};
+    if (isObj(db.messages)) {
+      Object.keys(db.messages).forEach(function (k) {
+        var m = db.messages[k];
+        if (m && m.author && m.ts) {
+          var t = Number(m.ts) || 0;
+          if (t > (lastSent[m.author] || 0)) lastSent[m.author] = t;
+        }
+      });
+    }
     var unread = 0;
-    Object.keys(pickles).forEach(function (uid) {
-      var p = pickles[uid];
-      if (!p || isBot(p.kind)) return;
+    members.forEach(function (uid) {
       if (uid === it.author) return;
-      var rTs = Number(receipts[uid]) || 0;
+      var rTs = Math.max(Number(receipts[uid]) || 0, lastSent[uid] || 0);
       if (rTs < it.ts) unread++;
     });
     return unread;
