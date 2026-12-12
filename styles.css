@@ -1003,10 +1003,15 @@ html[data-theme="dark"] .msg-unread {
   font-weight: 700;
 }
 
+.filter-strip {
+  padding: 6px 12px 7px;
+  border-top: 1px solid var(--line);
+  background: var(--head-2);
+}
+
 .filter-chips {
   display: flex;
   gap: 6px;
-  margin-top: 7px;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -1015,6 +1020,9 @@ html[data-theme="dark"] .msg-unread {
 
 .filter-chip {
   flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   height: 26px;
   padding: 0 10px;
   border-radius: 999px;
@@ -1028,6 +1036,23 @@ html[data-theme="dark"] .msg-unread {
 .filter-chip[aria-pressed="true"] {
   background: var(--accent);
   color: var(--accent-ink);
+}
+
+.filter-cnt {
+  font-size: 10.5px;
+  font-weight: 600;
+  opacity: 0.72;
+}
+
+.empty-reset {
+  margin-top: 10px;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 12.5px;
+  font-weight: 700;
 }
 
 /* ── 상단 공지 배너 ─────────────────────────────────────────────────── */

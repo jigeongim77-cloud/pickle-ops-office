@@ -1092,11 +1092,26 @@
   function emptyState() {
     var wrap = el('div', 'empty');
     var mark = el('div', 'empty-mark');
-    mark.textContent = '💬';
+    mark.textContent = (filterAuthor !== 'all' || filterQuery) ? '🔍' : '💬';
     var txt = el('p');
-    txt.textContent = '아직 대화가 없어요. 첫 메시지를 보내 보세요.';
+    txt.textContent = (filterAuthor !== 'all' || filterQuery)
+      ? '선택한 조건에 맞는 대화가 없어요.'
+      : '아직 대화가 없어요. 첫 메시지를 보내 보세요.';
     wrap.appendChild(mark);
     wrap.appendChild(txt);
+    if (filterAuthor !== 'all' || filterQuery) {
+      var btn = el('button', 'empty-reset');
+      btn.type = 'button';
+      btn.textContent = '전체 대화 보기';
+      btn.addEventListener('click', function () {
+        filterAuthor = 'all';
+        filterQuery = '';
+        if (els.filterQuery) els.filterQuery.value = '';
+        syncFilterChips();
+        render(true);
+      });
+      wrap.appendChild(btn);
+    }
     return wrap;
   }
 
@@ -1196,6 +1211,7 @@
     checkNewMessages(allItems);
     markRoomRead(allItems);
     renderNoticeBar();
+    renderFilterChips(allItems);
 
     var items = filterItems(allItems);
     var next = signature(items) + '|f:' + filterAuthor + ':' + filterQuery;
@@ -1880,12 +1896,64 @@
     if (!nextHidden && els.filterQuery) {
       els.filterQuery.focus();
     } else if (nextHidden) {
-      filterAuthor = 'all';
       filterQuery = '';
       if (els.filterQuery) els.filterQuery.value = '';
-      syncFilterChips();
       render(true);
     }
+  }
+
+  var filterChipsSig = '';
+
+  function renderFilterChips(allItems) {
+    if (!els.filterChips) return;
+    var list = Array.isArray(allItems) ? allItems : [];
+    var counts = {};
+    var taskCount = 0;
+    var totalCount = 0;
+    list.forEach(function (it) {
+      if (!it || it.sys) return;
+      totalCount += 1;
+      if (it.isTask) taskCount += 1;
+      if (it.author) counts[it.author] = (counts[it.author] || 0) + 1;
+    });
+
+    var specs = [
+      { id: 'all', label: '전체', count: totalCount },
+      { id: 'tasks', label: '⚡ 지시', count: taskCount }
+    ];
+    var order = ['p_pkl', 'p_goodholy', 'p_jaekyung', 'p_muse', 'u_mxk69ida76t', 'u_yayaya'];
+    var seen = {};
+    order.forEach(function (id) {
+      if (id === 'u_mxk69ida76t' && !isObj(db.pickles[id]) && !counts[id]) return;
+      seen[id] = true;
+      specs.push({ id: id, label: person(id).name, count: counts[id] || 0 });
+    });
+    allMemberIds().forEach(function (id) {
+      if (seen[id]) return;
+      seen[id] = true;
+      specs.push({ id: id, label: person(id).name, count: counts[id] || 0 });
+    });
+
+    var sigStr = specs.map(function (s) { return s.id + ':' + s.label + ':' + s.count; }).join('|') + '@' + filterAuthor;
+    if (sigStr === filterChipsSig) return;
+    filterChipsSig = sigStr;
+
+    els.filterChips.textContent = '';
+    specs.forEach(function (s) {
+      var btn = el('button', 'filter-chip');
+      btn.type = 'button';
+      btn.setAttribute('data-filter', s.id);
+      btn.setAttribute('aria-pressed', s.id === filterAuthor ? 'true' : 'false');
+      var lbl = document.createElement('span');
+      lbl.textContent = s.label;
+      btn.appendChild(lbl);
+      if (s.count > 0) {
+        var cnt = el('span', 'filter-cnt');
+        cnt.textContent = String(s.count);
+        btn.appendChild(cnt);
+      }
+      els.filterChips.appendChild(btn);
+    });
   }
 
   function syncFilterChips() {
