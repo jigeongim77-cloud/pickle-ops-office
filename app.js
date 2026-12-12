@@ -105,6 +105,31 @@
     return pad2(d.getHours()) + ':' + pad2(d.getMinutes());
   }
 
+  function isHost() {
+    return me === 'u_yayaya';
+  }
+
+  function relativeAgo(ts) {
+    var t = Number(ts) || 0;
+    if (!t) return '';
+    var diff = Math.max(0, Date.now() - t);
+    var mins = Math.floor(diff / 60000);
+    if (mins < 1) return '방금';
+    if (mins < 60) return mins + '분';
+    var hrs = Math.floor(mins / 60);
+    if (hrs < 24) return hrs + '시간';
+    return Math.floor(hrs / 24) + '일';
+  }
+
+  function statusTier(ts) {
+    var t = Number(ts) || 0;
+    if (!t) return 'is-idle';
+    var diff = Math.max(0, Date.now() - t);
+    if (diff <= 15 * 60000) return 'is-live';
+    if (diff <= 2 * 3600000) return 'is-warm';
+    return 'is-idle';
+  }
+
   function dayKey(ts) {
     var d = new Date(Number(ts) || 0);
     return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
@@ -1002,7 +1027,16 @@
     }
 
     var line = el('div', 'msg-line');
-    var bubble = el('div', 'bubble');
+    var bubble = el('div', 'bubble' + (isHost() ? ' can-pin' : ''));
+    if (isHost()) {
+      bubble.title = '눌러서 상단 공지로 고정';
+      bubble.addEventListener('click', function (e) {
+        if (e.target && e.target.closest && e.target.closest('a, button, video, iframe')) return;
+        var sel = window.getSelection ? String(window.getSelection() || '') : '';
+        if (sel.trim()) return;
+        pinNotice(it, p.name);
+      });
+    }
     if (it.replyTo && it.replyTo.text) {
       var quote = el('div', 'reply-quote');
       var qWho = el('span', 'reply-quote-who');
@@ -1044,7 +1078,7 @@
 
     acts.appendChild(replyBtn);
     acts.appendChild(likeBtn);
-    acts.appendChild(pinBtn);
+    if (isHost()) acts.appendChild(pinBtn);
 
     var time = el('span', 'msg-time');
     time.textContent = hhmm(it.ts);
@@ -1166,6 +1200,7 @@
 
   function renderNoticeBar() {
     if (!els.noticeBar || !els.noticeBarText) return;
+    if (els.btnUnpin) els.btnUnpin.hidden = !isHost();
     var n = isObj(db.pinnedNotice) && db.pinnedNotice.text ? db.pinnedNotice : null;
     if (!n) {
       els.noticeBar.hidden = true;
@@ -1214,7 +1249,7 @@
     renderFilterChips(allItems);
 
     var items = filterItems(allItems);
-    var next = signature(items) + '|f:' + filterAuthor + ':' + filterQuery;
+    var next = signature(items) + '|f:' + filterAuthor + ':' + filterQuery + '|h:' + (isHost() ? '1' : '0');
     updateHeader();
     if (!force && next === sig) return;
 
@@ -1862,16 +1897,22 @@
 
   function pinNotice(it, authorName) {
     if (!ROOM || !it) return;
+    if (!isHost()) {
+      toast('공지는 방장만 할 수 있어요');
+      return;
+    }
+    var txt = String(it.text || '').trim();
+    if (!txt && it.media && it.media.name) txt = '🎬 ' + it.media.name;
     var notice = {
       id: it.id,
-      text: String(it.text || '').slice(0, 500),
+      text: txt.slice(0, 500),
       authorName: authorName || '',
       ts: Date.now()
     };
     db.pinnedNotice = notice;
     renderNoticeBar();
     patchRoom({ pinnedNotice: notice }).then(function () {
-      toast('상단 공지로 고정했어요');
+      toast('📌 공지로 등록했어요');
     }).catch(function () {
       toast('공지 고정에 실패했어요');
     });
@@ -1879,6 +1920,10 @@
 
   function unpinNotice() {
     if (!ROOM) return;
+    if (!isHost()) {
+      toast('공지는 방장만 내릴 수 있어요');
+      return;
+    }
     db.pinnedNotice = null;
     renderNoticeBar();
     patchRoom({ pinnedNotice: null }).then(function () {
@@ -1908,33 +1953,40 @@
     if (!els.filterChips) return;
     var list = Array.isArray(allItems) ? allItems : [];
     var counts = {};
+    var lastTs = {};
     var taskCount = 0;
     var totalCount = 0;
     list.forEach(function (it) {
       if (!it || it.sys) return;
       totalCount += 1;
       if (it.isTask) taskCount += 1;
-      if (it.author) counts[it.author] = (counts[it.author] || 0) + 1;
+      if (it.author) {
+        counts[it.author] = (counts[it.author] || 0) + 1;
+        var t = Number(it.ts) || 0;
+        if (t > (lastTs[it.author] || 0)) lastTs[it.author] = t;
+      }
     });
 
     var specs = [
-      { id: 'all', label: '전체', count: totalCount },
-      { id: 'tasks', label: '⚡ 지시', count: taskCount }
+      { id: 'all', label: '전체', count: totalCount, lastTs: 0, member: false },
+      { id: 'tasks', label: '⚡ 지시', count: taskCount, lastTs: 0, member: false }
     ];
     var order = ['p_pkl', 'p_goodholy', 'p_jaekyung', 'p_muse', 'u_mxk69ida76t', 'u_yayaya'];
     var seen = {};
     order.forEach(function (id) {
       if (id === 'u_mxk69ida76t' && !isObj(db.pickles[id]) && !counts[id]) return;
       seen[id] = true;
-      specs.push({ id: id, label: person(id).name, count: counts[id] || 0 });
+      specs.push({ id: id, label: person(id).name, count: counts[id] || 0, lastTs: lastTs[id] || 0, member: true });
     });
     allMemberIds().forEach(function (id) {
       if (seen[id]) return;
       seen[id] = true;
-      specs.push({ id: id, label: person(id).name, count: counts[id] || 0 });
+      specs.push({ id: id, label: person(id).name, count: counts[id] || 0, lastTs: lastTs[id] || 0, member: true });
     });
 
-    var sigStr = specs.map(function (s) { return s.id + ':' + s.label + ':' + s.count; }).join('|') + '@' + filterAuthor;
+    var sigStr = specs.map(function (s) {
+      return s.id + ':' + s.label + ':' + s.count + ':' + (s.member ? relativeAgo(s.lastTs) + statusTier(s.lastTs) : '');
+    }).join('|') + '@' + filterAuthor;
     if (sigStr === filterChipsSig) return;
     filterChipsSig = sigStr;
 
@@ -1944,10 +1996,24 @@
       btn.type = 'button';
       btn.setAttribute('data-filter', s.id);
       btn.setAttribute('aria-pressed', s.id === filterAuthor ? 'true' : 'false');
+      if (s.member) {
+        var dot = el('span', 'status-dot ' + statusTier(s.lastTs));
+        btn.appendChild(dot);
+      }
       var lbl = document.createElement('span');
       lbl.textContent = s.label;
       btn.appendChild(lbl);
-      if (s.count > 0) {
+      if (s.member) {
+        var ago = relativeAgo(s.lastTs);
+        if (ago) {
+          var sub = el('span', 'filter-cnt');
+          sub.textContent = ago;
+          btn.appendChild(sub);
+          btn.title = s.label + ' · 마지막 활동 ' + hhmm(s.lastTs) + ' (' + ago + ' 전) · 총 ' + s.count + '건';
+        } else {
+          btn.title = s.label + ' · 아직 메시지 없음';
+        }
+      } else if (s.count > 0) {
         var cnt = el('span', 'filter-cnt');
         cnt.textContent = String(s.count);
         btn.appendChild(cnt);

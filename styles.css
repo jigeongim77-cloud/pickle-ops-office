@@ -1044,6 +1044,25 @@ html[data-theme="dark"] .msg-unread {
   opacity: 0.72;
 }
 
+.status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+  background: #9aa4ad;
+}
+
+.status-dot.is-live { background: #18b26b; }
+.status-dot.is-warm { background: #f59f00; }
+
+.filter-chip[aria-pressed="true"] .status-dot.is-idle {
+  background: rgba(59, 30, 0, 0.4);
+}
+
+.bubble.can-pin {
+  cursor: pointer;
+}
+
 .empty-reset {
   margin-top: 10px;
   height: 32px;
