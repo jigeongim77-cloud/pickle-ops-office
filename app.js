@@ -373,6 +373,7 @@
         tasks: list,
         status: statusSummary(list, m.status),
         isTask: m.isTask === true || list.length > 0,
+        media: isObj(m.media) ? m.media : null,
         replyTo: isObj(m.replyTo) ? m.replyTo : null,
         reactions: isObj(m.reactions) ? m.reactions : null
       });
@@ -523,6 +524,414 @@
     return wrap;
   }
 
+  /* ── 영상 첨부 · 링크 임베드 · 저장 ───────────────────────────────── */
+  var MAX_VIDEO_BYTES = 100 * 1024 * 1024;
+  var CHUNK_BYTES = 70 * 1024;
+  var videoBlobCache = {};
+  var uploadingVideo = false;
+
+  function formatBytes(bytes) {
+    var n = Number(bytes) || 0;
+    if (n >= 1024 * 1024) return (n / (1024 * 1024)).toFixed(1) + ' MB';
+    if (n >= 1024) return Math.round(n / 1024) + ' KB';
+    return n + ' B';
+  }
+
+  function uint8ToBase64(u8) {
+    var bin = '';
+    var step = 0x8000;
+    for (var i = 0; i < u8.length; i += step) {
+      bin += String.fromCharCode.apply(null, u8.subarray(i, i + step));
+    }
+    return btoa(bin);
+  }
+
+  function base64ToUint8(b64) {
+    var bin = atob(b64);
+    var len = bin.length;
+    var u8 = new Uint8Array(len);
+    for (var i = 0; i < len; i++) u8[i] = bin.charCodeAt(i);
+    return u8;
+  }
+
+  function fbMediaUrl(mediaId, sub) {
+    return DB_URL + '/rooms/media_' + encodeURIComponent(ROOM) + '/' + encodeURIComponent(mediaId) + '/' + sub + '.json';
+  }
+
+  function extractMediaEmbeds(text) {
+    var s = String(text || '');
+    var urls = s.match(/https?:\/\/[^\s<>"']+/gi) || [];
+    var out = [];
+    var seen = {};
+    urls.forEach(function (rawUrl) {
+      var u = rawUrl.replace(/[),.;!?]+$/, '');
+      if (seen[u]) return;
+      seen[u] = true;
+      var yt = u.match(/(?:youtube\.com\/(?:watch\?v=|shorts\/|live\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{6,20})/i);
+      if (yt && yt[1]) {
+        out.push({ kind: 'youtube', id: yt[1], url: u });
+        return;
+      }
+      var gd = u.match(/drive\.google\.com\/(?:file\/d\/|open\?id=)([A-Za-z0-9_-]{10,60})/i);
+      if (gd && gd[1]) {
+        out.push({ kind: 'gdrive', id: gd[1], url: u });
+        return;
+      }
+      if (/\.(mp4|webm|mov|m4v)(\?.*)?$/i.test(u)) {
+        out.push({ kind: 'direct', url: u });
+      }
+    });
+    return out;
+  }
+
+  function appendRichText(parent, text) {
+    var s = String(text || '');
+    var re = /(https?:\/\/[^\s<>"']+)/gi;
+    var last = 0;
+    var m;
+    while ((m = re.exec(s)) !== null) {
+      if (m.index > last) parent.appendChild(document.createTextNode(s.slice(last, m.index)));
+      var raw = m[1];
+      var clean = raw.replace(/[),.;!?]+$/, '');
+      var trail = raw.slice(clean.length);
+      var a = el('a', 'msg-link');
+      a.href = clean;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.textContent = clean;
+      parent.appendChild(a);
+      if (trail) parent.appendChild(document.createTextNode(trail));
+      last = m.index + raw.length;
+    }
+    if (last < s.length) parent.appendChild(document.createTextNode(s.slice(last)));
+  }
+
+  function saveBlobWithPrompt(blob, filename) {
+    var name = String(filename || 'video.mp4').replace(/[\\/:*?"<>|]/g, '_');
+    if (typeof window.showSaveFilePicker === 'function') {
+      return window.showSaveFilePicker({ suggestedName: name }).then(function (handle) {
+        return handle.createWritable().then(function (writable) {
+          return writable.write(blob).then(function () { return writable.close(); });
+        });
+      }).then(function () {
+        toast('저장했어요 · ' + name);
+      }).catch(function (err) {
+        if (err && err.name === 'AbortError') return;
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = name;
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+      });
+    }
+    var a = document.createElement('a');
+    var url = URL.createObjectURL(blob);
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 1500);
+    toast('다운로드를 시작했어요');
+    return Promise.resolve();
+  }
+
+  function fetchMediaBlob(media, onProgress) {
+    if (videoBlobCache[media.id]) return Promise.resolve(videoBlobCache[media.id]);
+    if (!DB_URL || !ROOM) return Promise.reject(new Error('not-connected'));
+    var total = Number(media.chunks) || 0;
+    if (!total) return Promise.reject(new Error('no-chunks'));
+    var parts = new Array(total);
+    var done = 0;
+    var cursor = 0;
+    var workers = Math.min(6, total);
+
+    function nextOne() {
+      var idx = cursor++;
+      if (idx >= total) return Promise.resolve();
+      return fetch(fbMediaUrl(media.id, 'chunks/' + idx), { cache: 'no-store' }).then(function (r) {
+        if (!r.ok) throw new Error('http-' + r.status);
+        return r.json();
+      }).then(function (b64) {
+        if (typeof b64 !== 'string' || !b64) throw new Error('bad-chunk');
+        parts[idx] = base64ToUint8(b64);
+        done++;
+        if (onProgress) onProgress(done, total);
+        return nextOne();
+      });
+    }
+
+    var jobs = [];
+    for (var w = 0; w < workers; w++) jobs.push(nextOne());
+    return Promise.all(jobs).then(function () {
+      var blob = new Blob(parts, { type: media.mime || 'video/mp4' });
+      var entry = { blob: blob, url: URL.createObjectURL(blob) };
+      videoBlobCache[media.id] = entry;
+      return entry;
+    });
+  }
+
+  function renderVideoCard(media) {
+    var card = el('div', 'video-card');
+    var fname = String(media.name || 'video.mp4');
+    var fsize = formatBytes(media.size);
+
+    function mountPlayer(entry, autoplay) {
+      card.textContent = '';
+      var vid = document.createElement('video');
+      vid.className = 'video-player';
+      vid.controls = true;
+      vid.playsInline = true;
+      vid.setAttribute('playsinline', '');
+      vid.src = entry.url;
+      if (autoplay) vid.autoplay = true;
+      card.appendChild(vid);
+
+      var foot = el('div', 'video-foot');
+      var nm = el('span', 'video-fname');
+      nm.textContent = fname + (fsize ? ' · ' + fsize : '');
+      var saveBtn = el('button', 'video-save-btn');
+      saveBtn.type = 'button';
+      saveBtn.textContent = '💾 저장';
+      saveBtn.addEventListener('click', function () {
+        saveBlobWithPrompt(entry.blob, fname);
+      });
+      foot.appendChild(nm);
+      foot.appendChild(saveBtn);
+      card.appendChild(foot);
+    }
+
+    if (videoBlobCache[media.id]) {
+      mountPlayer(videoBlobCache[media.id], false);
+      return card;
+    }
+
+    var prev = el('div', 'video-preview');
+    var playBtn = el('button', 'video-play-btn');
+    playBtn.type = 'button';
+    playBtn.textContent = '▶ 영상 보기';
+
+    var metaLine = el('span', 'video-meta-line');
+    metaLine.textContent = fname + (fsize ? ' · ' + fsize : '');
+
+    var savePrevBtn = el('button', 'video-save-btn');
+    savePrevBtn.type = 'button';
+    savePrevBtn.textContent = '💾 저장';
+
+    playBtn.addEventListener('click', function () {
+      playBtn.disabled = true;
+      savePrevBtn.disabled = true;
+      playBtn.textContent = '불러오는 중 0%';
+      fetchMediaBlob(media, function (done, total) {
+        playBtn.textContent = '불러오는 중 ' + Math.round((done / total) * 100) + '%';
+      }).then(function (entry) {
+        mountPlayer(entry, true);
+      }).catch(function () {
+        playBtn.disabled = false;
+        savePrevBtn.disabled = false;
+        playBtn.textContent = '▶ 다시 시도';
+        toast('영상을 불러오지 못했어요');
+      });
+    });
+
+    savePrevBtn.addEventListener('click', function () {
+      playBtn.disabled = true;
+      savePrevBtn.disabled = true;
+      savePrevBtn.textContent = '준비 중 0%';
+      fetchMediaBlob(media, function (done, total) {
+        savePrevBtn.textContent = '준비 중 ' + Math.round((done / total) * 100) + '%';
+      }).then(function (entry) {
+        mountPlayer(entry, false);
+        return saveBlobWithPrompt(entry.blob, fname);
+      }).catch(function () {
+        playBtn.disabled = false;
+        savePrevBtn.disabled = false;
+        savePrevBtn.textContent = '💾 저장';
+        toast('영상을 저장하지 못했어요');
+      });
+    });
+
+    prev.appendChild(playBtn);
+    prev.appendChild(metaLine);
+    prev.appendChild(savePrevBtn);
+    card.appendChild(prev);
+    return card;
+  }
+
+  function appendMediaEmbeds(bubble, text) {
+    var embeds = extractMediaEmbeds(text);
+    embeds.forEach(function (em) {
+      if (em.kind === 'youtube') {
+        var wrap = el('div', 'embed-wrap');
+        var ifr = document.createElement('iframe');
+        ifr.src = 'https://www.youtube-nocookie.com/embed/' + encodeURIComponent(em.id);
+        ifr.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture';
+        ifr.allowFullscreen = true;
+        ifr.loading = 'lazy';
+        wrap.appendChild(ifr);
+        bubble.appendChild(wrap);
+      } else if (em.kind === 'gdrive') {
+        var gwrap = el('div', 'embed-wrap');
+        var gifr = document.createElement('iframe');
+        gifr.src = 'https://drive.google.com/file/d/' + encodeURIComponent(em.id) + '/preview';
+        gifr.allow = 'autoplay';
+        gifr.allowFullscreen = true;
+        gifr.loading = 'lazy';
+        gwrap.appendChild(gifr);
+        bubble.appendChild(gwrap);
+      } else if (em.kind === 'direct') {
+        var card = el('div', 'video-card');
+        var vid = document.createElement('video');
+        vid.className = 'video-player';
+        vid.controls = true;
+        vid.playsInline = true;
+        vid.preload = 'metadata';
+        vid.src = em.url;
+        card.appendChild(vid);
+        var foot = el('div', 'video-foot');
+        var nm = el('span', 'video-fname');
+        nm.textContent = em.url.split('/').pop().split('?')[0] || '영상';
+        var dl = el('a', 'video-save-btn');
+        dl.href = em.url;
+        dl.target = '_blank';
+        dl.rel = 'noopener noreferrer';
+        dl.download = nm.textContent;
+        dl.textContent = '💾 저장';
+        foot.appendChild(nm);
+        foot.appendChild(dl);
+        card.appendChild(foot);
+        bubble.appendChild(card);
+      }
+    });
+  }
+
+  function uploadVideoFile(file) {
+    if (!file || uploadingVideo) return;
+    if (!DB_URL || !ROOM) {
+      toast('방에 들어간 뒤에 올릴 수 있어요');
+      return;
+    }
+    if (file.size > MAX_VIDEO_BYTES) {
+      toast('100MB 이하 영상만 올릴 수 있어요 (큰 영상은 구글 드라이브 링크로 올려주세요)');
+      return;
+    }
+    uploadingVideo = true;
+    if (els.btnAttach) els.btnAttach.disabled = true;
+    if (els.uploadBar) els.uploadBar.hidden = false;
+    if (els.uploadText) els.uploadText.textContent = '영상 읽는 중... (' + formatBytes(file.size) + ')';
+    if (els.uploadFill) els.uploadFill.style.width = '2%';
+
+    var mediaId = uid('vid_');
+    var mime = file.type || 'video/mp4';
+    var fname = file.name || 'video.mp4';
+
+    file.arrayBuffer().then(function (buf) {
+      var u8 = new Uint8Array(buf);
+      var total = Math.max(1, Math.ceil(u8.length / CHUNK_BYTES));
+      var ts = Date.now();
+
+      return fetch(fbMediaUrl(mediaId, 'meta'), {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mime: mime, name: fname, size: file.size, chunks: total, author: me, ts: ts })
+      }).then(function (r) {
+        if (!r.ok) throw new Error('meta-fail');
+        var done = 0;
+        var cursor = 0;
+        var workers = Math.min(6, total);
+
+        function nextChunk() {
+          var idx = cursor++;
+          if (idx >= total) return Promise.resolve();
+          var slice = u8.subarray(idx * CHUNK_BYTES, Math.min((idx + 1) * CHUNK_BYTES, u8.length));
+          var b64 = uint8ToBase64(slice);
+          return fetch(fbMediaUrl(mediaId, 'chunks/' + idx), {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(b64)
+          }).then(function (res) {
+            if (!res.ok) throw new Error('chunk-fail-' + res.status);
+            done++;
+            var pct = Math.round((done / total) * 100);
+            if (els.uploadFill) els.uploadFill.style.width = pct + '%';
+            if (els.uploadText) els.uploadText.textContent = '영상 올리는 중 ' + pct + '% (' + done + '/' + total + ')';
+            return nextChunk();
+          });
+        }
+
+        var jobs = [];
+        for (var w = 0; w < workers; w++) jobs.push(nextChunk());
+        return Promise.all(jobs).then(function () { return total; });
+      });
+    }).then(function (total) {
+      videoBlobCache[mediaId] = { blob: file, url: URL.createObjectURL(file) };
+
+      var caption = String(els.input ? els.input.value : '').replace(/^\s+|\s+$/g, '');
+      var text = caption || ('🎬 ' + fname);
+      var ts = Date.now();
+      var msgId = uid('m_');
+      var targets = mentionTargets(text);
+      var asTask = directive || targets.length > 0;
+      var patch = {};
+      var local = {};
+      var mediaObj = { id: mediaId, mime: mime, name: fname, size: file.size, chunks: total };
+      var msg = { id: msgId, ts: ts, author: me, type: 'video', text: text, media: mediaObj };
+      var wireMsg = { id: msgId, ts: SV_TS, author: me, type: 'video', text: text, media: mediaObj };
+      if (replyDraft && replyDraft.text) {
+        msg.replyTo = replyDraft;
+        wireMsg.replyTo = replyDraft;
+        clearReply();
+      }
+      var who = targets.length ? targets : ['p_pkl'];
+      if (asTask) {
+        var baseId = uid('t_');
+        var taskIds = [];
+        who.forEach(function (aid, i) {
+          var taskId = who.length > 1 ? baseId + '_' + (i + 1) : baseId;
+          taskIds.push(taskId);
+          patch['tasks/' + taskId] = {
+            id: taskId, title: text, status: 'queued', assignee: aid,
+            createdBy: me, msgId: msgId, dispatchRequested: true,
+            createdAt: SV_TS, updatedAt: SV_TS
+          };
+          local['tasks/' + taskId] = {
+            id: taskId, title: text, status: 'queued', assignee: aid,
+            createdBy: me, msgId: msgId, dispatchRequested: true,
+            createdAt: ts, updatedAt: ts
+          };
+        });
+        msg.isTask = true;
+        msg.taskId = taskIds[0];
+        wireMsg.isTask = true;
+        wireMsg.taskId = taskIds[0];
+        if (taskIds.length > 1) {
+          msg.taskIds = taskIds;
+          wireMsg.taskIds = taskIds;
+        }
+      }
+      patch['messages/' + msgId] = wireMsg;
+      local['messages/' + msgId] = msg;
+      applyLocal(local);
+      if (caption && els.input) {
+        els.input.value = '';
+        autoGrow();
+        syncSendBtn();
+      }
+      render(true);
+      scrollBottom(true);
+      postPatch(patch);
+      toast('영상을 올렸어요');
+    }).catch(function () {
+      toast('영상 업로드에 실패했어요');
+    }).finally(function () {
+      uploadingVideo = false;
+      if (els.btnAttach) els.btnAttach.disabled = false;
+      if (els.uploadBar) els.uploadBar.hidden = true;
+      if (els.uploadFill) els.uploadFill.style.width = '0%';
+      if (els.videoInput) els.videoInput.value = '';
+    });
+  }
+
   function messageRow(it) {
     var p = person(it.author);
     var mine = it.author === me;
@@ -557,8 +966,9 @@
       quote.appendChild(qText);
       bubble.appendChild(quote);
     }
-    var txtNode = document.createTextNode(it.text);
-    bubble.appendChild(txtNode);
+    appendRichText(bubble, it.text);
+    if (it.media && it.media.id) bubble.appendChild(renderVideoCard(it.media));
+    appendMediaEmbeds(bubble, it.text);
     if (it.isTask) badgesOf(it).forEach(function (b) { bubble.appendChild(b); });
 
     var meta = el('div', 'msg-meta');
@@ -1872,6 +2282,16 @@
   function bindChat() {
     els.btnSend.addEventListener('click', send);
 
+    if (els.btnAttach && els.videoInput) {
+      els.btnAttach.addEventListener('click', function () {
+        if (!uploadingVideo) els.videoInput.click();
+      });
+      els.videoInput.addEventListener('change', function () {
+        var file = els.videoInput.files && els.videoInput.files[0];
+        if (file) uploadVideoFile(file);
+      });
+    }
+
     els.input.addEventListener('input', function () {
       autoGrow();
       syncSendBtn();
@@ -2048,6 +2468,11 @@
       chips: document.getElementById('chips'),
       chipMode: document.getElementById('chipMode'),
       input: document.getElementById('input'),
+      btnAttach: document.getElementById('btnAttach'),
+      videoInput: document.getElementById('videoInput'),
+      uploadBar: document.getElementById('uploadBar'),
+      uploadText: document.getElementById('uploadText'),
+      uploadFill: document.getElementById('uploadFill'),
       btnSend: document.getElementById('btnSend'),
       btnJump: document.getElementById('btnJump'),
       sendAs: document.getElementById('sendAs'),
