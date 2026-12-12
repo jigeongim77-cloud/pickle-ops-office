@@ -1004,6 +1004,131 @@
     els.mePill.focus();
   }
 
+  /* ── 친구 부르기 · 새 참여자 ───────────────────────────────────────── */
+  function buildInviteUrl() {
+    if (!ROOM) return '';
+    var base = window.location.origin + window.location.pathname;
+    return base + '#code=' + encodeURIComponent(ROOM);
+  }
+
+  function openInvite() {
+    if (!ROOM || !els.inviteWrap) return;
+    var url = buildInviteUrl();
+    if (els.inviteUrl) {
+      els.inviteUrl.value = url;
+    }
+    els.inviteWrap.hidden = false;
+    if (els.btnInvite) els.btnInvite.setAttribute('aria-expanded', 'true');
+    if (els.btnCopyInvite) els.btnCopyInvite.focus();
+  }
+
+  function closeInvite() {
+    if (!els.inviteWrap) return;
+    els.inviteWrap.hidden = true;
+    if (els.btnInvite) {
+      els.btnInvite.setAttribute('aria-expanded', 'false');
+      els.btnInvite.focus();
+    }
+  }
+
+  function copyText(text, onOk) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(onOk).catch(function () {
+        fallbackCopy(text, onOk);
+      });
+      return;
+    }
+    fallbackCopy(text, onOk);
+  }
+
+  function fallbackCopy(text, onOk) {
+    try {
+      if (els.inviteUrl) {
+        els.inviteUrl.focus();
+        els.inviteUrl.select();
+        els.inviteUrl.setSelectionRange(0, text.length);
+        if (document.execCommand && document.execCommand('copy')) {
+          onOk();
+          return;
+        }
+      }
+    } catch (e) { /* 무시 */ }
+    toast('링크를 길게 눌러 복사해 주세요');
+  }
+
+  function copyInviteLink() {
+    var url = buildInviteUrl();
+    if (!url) return;
+    copyText(url, function () {
+      toast('초대 링크를 복사했어요 · 붙여넣기하면 비번 없이 바로 들어와요');
+    });
+  }
+
+  function joinAsNewFriend(e) {
+    e.preventDefault();
+    if (!ROOM || !els.joinAsInput) return;
+    var name = String(els.joinAsInput.value || '').replace(/\s+/g, ' ').trim();
+    if (!name) {
+      toast('이름을 입력해 주세요');
+      els.joinAsInput.focus();
+      return;
+    }
+    var newId = uid('u_');
+    var friend = {
+      id: newId,
+      name: name,
+      role: '참여자',
+      kind: 'human',
+      handle: '',
+      owner: name,
+      createdAt: SV_TS,
+      updatedAt: SV_TS
+    };
+    var patch = {};
+    patch['pickles/' + newId] = friend;
+    if (!isObj(db.pickles)) db.pickles = {};
+    db.pickles[newId] = friend;
+    els.joinAsInput.value = '';
+    chooseMe(newId);
+    updateHeader();
+    patchRoom(patch).then(function () {
+      toast(name + ' 님으로 참여했어요');
+    }).catch(function () {
+      toast('참여 저장에 실패했어요 · 다시 시도해 주세요');
+    });
+  }
+
+  function readInviteFromUrl() {
+    var rawHash = String(window.location.hash || '').replace(/^#/, '');
+    var rawSearch = String(window.location.search || '').replace(/^\?/, '');
+    var sources = [rawHash, rawSearch];
+    for (var i = 0; i < sources.length; i++) {
+      var s = sources[i];
+      if (!s) continue;
+      var parts = s.split('&');
+      for (var j = 0; j < parts.length; j++) {
+        var kv = parts[j].split('=');
+        var k = decodeURIComponent(kv[0] || '');
+        if ((k === 'code' || k === 'join' || k === 'room') && kv.length > 1) {
+          var v = decodeURIComponent(kv.slice(1).join('=') || '').trim();
+          if (v) return v;
+        }
+      }
+      if (i === 0 && CODE_RE.test(s) && s.length >= MIN_CODE) {
+        return s;
+      }
+    }
+    return '';
+  }
+
+  function clearInviteFromUrl() {
+    try {
+      if (window.history && window.history.replaceState) {
+        window.history.replaceState(null, '', window.location.pathname);
+      }
+    } catch (e) { /* 무시 */ }
+  }
+
   function chooseMe(id) {
     me = id;
     store(LS_ME, id);
@@ -1088,6 +1213,16 @@
     els.mePill.addEventListener('click', openSheet);
     els.sheetClose.addEventListener('click', closeSheet);
     els.sheetDim.addEventListener('click', closeSheet);
+    if (els.joinAsForm) els.joinAsForm.addEventListener('submit', joinAsNewFriend);
+    if (els.btnInvite) els.btnInvite.addEventListener('click', openInvite);
+    if (els.inviteClose) els.inviteClose.addEventListener('click', closeInvite);
+    if (els.inviteDim) els.inviteDim.addEventListener('click', closeInvite);
+    if (els.btnCopyInvite) els.btnCopyInvite.addEventListener('click', copyInviteLink);
+    if (els.inviteUrl) {
+      els.inviteUrl.addEventListener('click', function () {
+        try { els.inviteUrl.select(); } catch (e) { /* 무시 */ }
+      });
+    }
 
     if (els.btnJump) {
       els.btnJump.addEventListener('click', function () { scrollBottom(true); });
@@ -1095,6 +1230,10 @@
     }
 
     document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && els.inviteWrap && !els.inviteWrap.hidden) {
+        closeInvite();
+        return;
+      }
       if (e.key === 'Escape' && !els.sheetWrap.hidden) {
         closeSheet();
         return;
@@ -1140,6 +1279,14 @@
       sheetDim: document.getElementById('sheetDim'),
       sheetList: document.getElementById('sheetList'),
       sheetClose: document.getElementById('sheetClose'),
+      joinAsForm: document.getElementById('joinAsForm'),
+      joinAsInput: document.getElementById('joinAsInput'),
+      btnInvite: document.getElementById('btnInvite'),
+      inviteWrap: document.getElementById('inviteWrap'),
+      inviteDim: document.getElementById('inviteDim'),
+      inviteUrl: document.getElementById('inviteUrl'),
+      btnCopyInvite: document.getElementById('btnCopyInvite'),
+      inviteClose: document.getElementById('inviteClose'),
       toast: document.getElementById('toast'),
       gate: document.getElementById('roomGate'),
       gateForm: document.getElementById('gateForm'),
@@ -1162,6 +1309,14 @@
 
     if (!DB_URL) {
       showGate('설정(config.js)에 databaseURL 이 없어요');
+      return;
+    }
+
+    /* 초대 링크(#code=...)가 있으면 주소를 정리한 뒤 비번 입력 없이 바로 입장한다. */
+    var invited = readInviteFromUrl();
+    if (invited) {
+      clearInviteFromUrl();
+      tryUnlock(invited, false);
       return;
     }
 

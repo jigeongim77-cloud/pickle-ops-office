@@ -43,6 +43,7 @@
         <span class="me-caret" aria-hidden="true">▾</span>
       </button>
       <span class="head-hint" id="headHint">방장</span>
+      <button class="btn-invite" id="btnInvite" type="button" aria-haspopup="dialog" aria-expanded="false">👥 친구 부르기</button>
     </div>
   </header>
 
@@ -80,7 +81,29 @@
       <h2 class="sheet-title" id="sheetTitle">누구로 말할까요?</h2>
       <p class="sheet-sub">고른 프로필로 메시지가 올라가요. 이 브라우저에 기억해요.</p>
       <div class="sheet-list" id="sheetList"></div>
+      <form class="join-as-form" id="joinAsForm" autocomplete="off">
+        <input class="join-as-input" id="joinAsInput" type="text" maxlength="20" placeholder="내 이름으로 새로 참여하기" aria-label="새 참여자 이름" />
+        <button class="join-as-btn" id="joinAsBtn" type="submit">참여</button>
+      </form>
       <button class="sheet-close" id="sheetClose" type="button">닫기</button>
+    </div>
+  </div>
+
+  <!-- ── 친구 부르기 시트 ── -->
+  <div class="sheet-wrap" id="inviteWrap" hidden>
+    <div class="sheet-dim" id="inviteDim"></div>
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="inviteTitle">
+      <div class="sheet-grab" aria-hidden="true"></div>
+      <h2 class="sheet-title" id="inviteTitle">👥 친구 부르기</h2>
+      <p class="sheet-sub">아래 초대 링크를 복사해서 보내면, 친구가 링크를 열자마자 비밀 방 코드 입력 없이 바로 들어와요.</p>
+
+      <div class="invite-box">
+        <input class="invite-url" id="inviteUrl" type="text" readonly aria-label="초대 링크" />
+        <button class="invite-copy" id="btnCopyInvite" type="button">링크 복사</button>
+      </div>
+      <p class="invite-note">방 코드가 링크에 함께 담겨 있어요. 믿을 수 있는 친구에게만 보내세요.</p>
+
+      <button class="sheet-close" id="inviteClose" type="button">닫기</button>
     </div>
   </div>
 
