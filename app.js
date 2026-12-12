@@ -526,7 +526,7 @@
 
   /* ── 영상 첨부 · 링크 임베드 · 저장 ───────────────────────────────── */
   var MAX_VIDEO_BYTES = 100 * 1024 * 1024;
-  var CHUNK_BYTES = 70 * 1024;
+  var CHUNK_BYTES = 105 * 1024;
   var videoBlobCache = {};
   var uploadingVideo = false;
 
@@ -644,7 +644,7 @@
     var parts = new Array(total);
     var done = 0;
     var cursor = 0;
-    var workers = Math.min(6, total);
+    var workers = Math.min(12, total);
 
     function nextOne() {
       var idx = cursor++;
@@ -818,51 +818,50 @@
     uploadingVideo = true;
     if (els.btnAttach) els.btnAttach.disabled = true;
     if (els.uploadBar) els.uploadBar.hidden = false;
-    if (els.uploadText) els.uploadText.textContent = '영상 읽는 중... (' + formatBytes(file.size) + ')';
+    if (els.uploadText) els.uploadText.textContent = '영상 올리는 중 0% (' + formatBytes(file.size) + ')';
     if (els.uploadFill) els.uploadFill.style.width = '2%';
 
     var mediaId = uid('vid_');
     var mime = file.type || 'video/mp4';
     var fname = file.name || 'video.mp4';
+    var total = Math.max(1, Math.ceil(file.size / CHUNK_BYTES));
+    var ts = Date.now();
 
-    file.arrayBuffer().then(function (buf) {
-      var u8 = new Uint8Array(buf);
-      var total = Math.max(1, Math.ceil(u8.length / CHUNK_BYTES));
-      var ts = Date.now();
+    fetch(fbMediaUrl(mediaId, 'meta'), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mime: mime, name: fname, size: file.size, chunks: total, author: me, ts: ts })
+    }).then(function (r) {
+      if (!r.ok) throw new Error('meta-fail');
+      var done = 0;
+      var cursor = 0;
+      var workers = Math.min(12, total);
 
-      return fetch(fbMediaUrl(mediaId, 'meta'), {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mime: mime, name: fname, size: file.size, chunks: total, author: me, ts: ts })
-      }).then(function (r) {
-        if (!r.ok) throw new Error('meta-fail');
-        var done = 0;
-        var cursor = 0;
-        var workers = Math.min(6, total);
-
-        function nextChunk() {
-          var idx = cursor++;
-          if (idx >= total) return Promise.resolve();
-          var slice = u8.subarray(idx * CHUNK_BYTES, Math.min((idx + 1) * CHUNK_BYTES, u8.length));
-          var b64 = uint8ToBase64(slice);
+      function nextChunk() {
+        var idx = cursor++;
+        if (idx >= total) return Promise.resolve();
+        var start = idx * CHUNK_BYTES;
+        var end = Math.min(start + CHUNK_BYTES, file.size);
+        return file.slice(start, end).arrayBuffer().then(function (buf) {
+          var b64 = uint8ToBase64(new Uint8Array(buf));
           return fetch(fbMediaUrl(mediaId, 'chunks/' + idx), {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(b64)
-          }).then(function (res) {
-            if (!res.ok) throw new Error('chunk-fail-' + res.status);
-            done++;
-            var pct = Math.round((done / total) * 100);
-            if (els.uploadFill) els.uploadFill.style.width = pct + '%';
-            if (els.uploadText) els.uploadText.textContent = '영상 올리는 중 ' + pct + '% (' + done + '/' + total + ')';
-            return nextChunk();
           });
-        }
+        }).then(function (res) {
+          if (!res.ok) throw new Error('chunk-fail-' + res.status);
+          done++;
+          var pct = Math.round((done / total) * 100);
+          if (els.uploadFill) els.uploadFill.style.width = pct + '%';
+          if (els.uploadText) els.uploadText.textContent = '영상 올리는 중 ' + pct + '% (' + done + '/' + total + ')';
+          return nextChunk();
+        });
+      }
 
-        var jobs = [];
-        for (var w = 0; w < workers; w++) jobs.push(nextChunk());
-        return Promise.all(jobs).then(function () { return total; });
-      });
+      var jobs = [];
+      for (var w = 0; w < workers; w++) jobs.push(nextChunk());
+      return Promise.all(jobs).then(function () { return total; });
     }).then(function (total) {
       videoBlobCache[mediaId] = { blob: file, url: URL.createObjectURL(file) };
 
