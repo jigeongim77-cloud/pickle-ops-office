@@ -528,6 +528,8 @@
   var MAX_VIDEO_BYTES = 100 * 1024 * 1024;
   var CHUNK_BYTES = 2 * 1024 * 1024;
   var videoBlobCache = {};
+  var videoInFlight = {};
+  var videoProgressListeners = {};
   var uploadingVideo = false;
 
   function formatBytes(bytes) {
@@ -645,6 +647,11 @@
 
   function fetchMediaBlob(media, onProgress) {
     if (videoBlobCache[media.id]) return Promise.resolve(videoBlobCache[media.id]);
+    if (onProgress) {
+      if (!videoProgressListeners[media.id]) videoProgressListeners[media.id] = [];
+      videoProgressListeners[media.id].push(onProgress);
+    }
+    if (videoInFlight[media.id]) return videoInFlight[media.id];
     if (!DB_URL || !ROOM) return Promise.reject(new Error('not-connected'));
     var total = Number(media.chunks) || 0;
     if (!total) return Promise.reject(new Error('no-chunks'));
@@ -652,6 +659,13 @@
     var done = 0;
     var cursor = 0;
     var workers = Math.min(8, total);
+
+    function notifyProgress() {
+      var list = videoProgressListeners[media.id] || [];
+      for (var i = 0; i < list.length; i++) {
+        try { list[i](done, total); } catch (_) {}
+      }
+    }
 
     function nextOne() {
       var idx = cursor++;
@@ -663,19 +677,31 @@
         if (typeof b64 !== 'string' || !b64) throw new Error('bad-chunk');
         parts[idx] = base64ToUint8(b64);
         done++;
-        if (onProgress) onProgress(done, total);
+        notifyProgress();
         return nextOne();
       });
     }
 
     var jobs = [];
     for (var w = 0; w < workers; w++) jobs.push(nextOne());
-    return Promise.all(jobs).then(function () {
+    videoInFlight[media.id] = Promise.all(jobs).then(function () {
+      var keys = Object.keys(videoBlobCache);
+      if (keys.length >= 3) {
+        try { URL.revokeObjectURL(videoBlobCache[keys[0]].url); } catch (_) {}
+        delete videoBlobCache[keys[0]];
+      }
       var blob = new Blob(parts, { type: media.mime || 'video/mp4' });
       var entry = { blob: blob, url: URL.createObjectURL(blob) };
       videoBlobCache[media.id] = entry;
+      delete videoInFlight[media.id];
+      delete videoProgressListeners[media.id];
       return entry;
+    }).catch(function (err) {
+      delete videoInFlight[media.id];
+      delete videoProgressListeners[media.id];
+      throw err;
     });
+    return videoInFlight[media.id];
   }
 
   function renderVideoCard(media) {
@@ -724,6 +750,21 @@
     var savePrevBtn = el('button', 'video-save-btn');
     savePrevBtn.type = 'button';
     savePrevBtn.textContent = '💾 저장';
+
+    if (videoInFlight[media.id]) {
+      playBtn.disabled = true;
+      savePrevBtn.disabled = true;
+      playBtn.textContent = '불러오는 중...';
+      fetchMediaBlob(media, function (done, total) {
+        playBtn.textContent = '불러오는 중 ' + Math.round((done / total) * 100) + '%';
+      }).then(function (entry) {
+        mountPlayer(entry, false);
+      }).catch(function () {
+        playBtn.disabled = false;
+        savePrevBtn.disabled = false;
+        playBtn.textContent = '▶ 다시 시도';
+      });
+    }
 
     playBtn.addEventListener('click', function () {
       playBtn.disabled = true;
@@ -1898,7 +1939,9 @@
     if (Array.isArray(d.by_date) && d.by_date.length) {
       html += '<div><div class="board-sec-title">최근 일자별 현황</div><div class="board-list">';
       d.by_date.slice(-5).reverse().forEach(function (r) {
-        html += '<div class="board-row"><span class="board-row-main">' + h(r.d) + '</span><span class="board-row-sub">완료 ' + h(r.c) + ' · 제외 ' + h(r.s) + '</span></div>';
+        var sv = Number(r.s) || 0;
+        var ct = Number(r.c) || 0;
+        html += '<div class="board-row"><span class="board-row-main">' + h(r.d) + '</span><span class="board-row-sub">완료 ' + h(sv + ct) + '건 (설문 ' + h(sv) + ' · 공모전 ' + h(ct) + ')</span></div>';
       });
       html += '</div></div>';
     }
