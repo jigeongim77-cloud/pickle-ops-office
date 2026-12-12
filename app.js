@@ -526,7 +526,7 @@
 
   /* ── 영상 첨부 · 링크 임베드 · 저장 ───────────────────────────────── */
   var MAX_VIDEO_BYTES = 100 * 1024 * 1024;
-  var CHUNK_BYTES = 105 * 1024;
+  var CHUNK_BYTES = 2 * 1024 * 1024;
   var videoBlobCache = {};
   var uploadingVideo = false;
 
@@ -644,7 +644,7 @@
     var parts = new Array(total);
     var done = 0;
     var cursor = 0;
-    var workers = Math.min(12, total);
+    var workers = Math.min(8, total);
 
     function nextOne() {
       var idx = cursor++;
@@ -835,7 +835,7 @@
       if (!r.ok) throw new Error('meta-fail');
       var done = 0;
       var cursor = 0;
-      var workers = Math.min(12, total);
+      var workers = Math.min(8, total);
 
       function nextChunk() {
         var idx = cursor++;
