@@ -30,6 +30,7 @@
   var LS_ME = 'pickle-chat:me';
   var LS_THEME = 'pickle-chat:theme';
   var LS_VIEW = 'pickle-chat:view';
+  var LS_NOTIFY = 'pickle-chat:notify';
   var PENDING_PREFIX = 'pickle-chat:pending:';
 
   var CODE_RE = /^[A-Za-z0-9_-]{1,60}$/;
@@ -72,6 +73,11 @@
   var unlocking = false;
   var pendingInvite = null;
   var deferredInstall = null;
+  var filterAuthor = 'all';
+  var filterQuery = '';
+  var notifyEnabled = false;
+  var hydrated = false;
+  var seenMsgIds = {};
   var els = {};
 
   /* ── 유틸 ───────────────────────────────────────────────────────────── */
@@ -171,7 +177,8 @@
     var out = {
       pickles: isObj(src.pickles) ? src.pickles : {},
       tasks: isObj(src.tasks) ? src.tasks : {},
-      messages: isObj(src.messages) ? src.messages : {}
+      messages: isObj(src.messages) ? src.messages : {},
+      pinnedNotice: isObj(src.pinnedNotice) ? src.pinnedNotice : null
     };
     if (!Object.keys(out.pickles).length) {
       var seed = {};
@@ -450,11 +457,21 @@
     bubble.textContent = it.text;
     if (it.isTask) badgesOf(it).forEach(function (b) { bubble.appendChild(b); });
 
+    var meta = el('div', 'msg-meta');
+    var pinBtn = el('button', 'pin-btn');
+    pinBtn.type = 'button';
+    pinBtn.textContent = '📌';
+    pinBtn.title = '상단 공지로 고정';
+    pinBtn.setAttribute('aria-label', '상단 공지로 고정');
+    pinBtn.addEventListener('click', function () { pinNotice(it, p.name); });
+
     var time = el('span', 'msg-time');
     time.textContent = hhmm(it.ts);
 
+    meta.appendChild(pinBtn);
+    meta.appendChild(time);
     line.appendChild(bubble);
-    line.appendChild(time);
+    line.appendChild(meta);
     body.appendChild(line);
     row.appendChild(body);
     return row;
@@ -501,10 +518,69 @@
     els.btnJump.hidden = !far;
   }
 
+  function filterItems(list) {
+    var q = String(filterQuery || '').trim().toLowerCase();
+    var fa = filterAuthor || 'all';
+    if (!q && fa === 'all') return list;
+    return list.filter(function (it) {
+      if (fa === 'tasks') {
+        if (!it.isTask) return false;
+      } else if (fa !== 'all') {
+        if (it.author !== fa) return false;
+      }
+      if (q) {
+        var textMatch = String(it.text || '').toLowerCase().indexOf(q) !== -1;
+        var authorMatch = person(it.author).name.toLowerCase().indexOf(q) !== -1;
+        if (!textMatch && !authorMatch) return false;
+      }
+      return true;
+    });
+  }
+
+  function renderNoticeBar() {
+    if (!els.noticeBar || !els.noticeBarText) return;
+    var n = isObj(db.pinnedNotice) && db.pinnedNotice.text ? db.pinnedNotice : null;
+    if (!n) {
+      els.noticeBar.hidden = true;
+      els.noticeBar.classList.remove('is-open');
+      return;
+    }
+    var prefix = n.authorName ? '[' + n.authorName + '] ' : '';
+    els.noticeBarText.textContent = prefix + String(n.text || '');
+    els.noticeBar.hidden = false;
+  }
+
+  function checkNewMessages(allItems) {
+    if (!hydrated) {
+      allItems.forEach(function (it) { seenMsgIds[it.id] = true; });
+      hydrated = true;
+      return;
+    }
+    var myName = person(me).name;
+    var fresh = [];
+    allItems.forEach(function (it) {
+      if (!seenMsgIds[it.id]) {
+        seenMsgIds[it.id] = true;
+        if (!it.sys && it.author !== me && !it.pending) fresh.push(it);
+      }
+    });
+    if (!fresh.length || !notifyEnabled) return;
+    playNotifyTone();
+    var last = fresh[fresh.length - 1];
+    var mentioned = myName && String(last.text || '').indexOf('@' + myName) !== -1;
+    if (document.hidden || mentioned) {
+      showBrowserNotice(person(last.author).name, last.text);
+    }
+  }
+
   function render(force) {
     if (!els.feed) return;
-    var items = buildItems();
-    var next = signature(items);
+    var allItems = buildItems();
+    checkNewMessages(allItems);
+    renderNoticeBar();
+
+    var items = filterItems(allItems);
+    var next = signature(items) + '|f:' + filterAuthor + ':' + filterQuery;
     updateHeader();
     if (!force && next === sig) return;
 
@@ -930,6 +1006,8 @@
     lastWriteAt = 0;
     deniedNoticed = false;
     me = resolveMe();
+    hydrated = false;
+    seenMsgIds = {};
     loadPending();
     updateIdentity();
     updateHeader();
@@ -1048,9 +1126,117 @@
     }
   }
 
+  function updateNotifyUi() {
+    if (!els.btnToggleNotify) return;
+    els.btnToggleNotify.setAttribute('aria-pressed', notifyEnabled ? 'true' : 'false');
+    els.btnToggleNotify.textContent = notifyEnabled
+      ? '🔔 알림 켜짐 (소리·브라우저 알림)'
+      : '🔕 알림 꺼짐 (눌러서 켜기)';
+  }
+
+  function toggleNotify() {
+    notifyEnabled = !notifyEnabled;
+    store(LS_NOTIFY, notifyEnabled ? '1' : '0');
+    updateNotifyUi();
+    if (notifyEnabled) {
+      if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
+        try { Notification.requestPermission(); } catch (e) { /* 무시 */ }
+      }
+      playNotifyTone();
+      toast('새 메시지·호출 알림을 켰어요');
+    } else {
+      toast('알림을 껐어요');
+    }
+  }
+
+  function playNotifyTone() {
+    try {
+      var Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      var ctx = new Ctx();
+      var now = ctx.currentTime;
+      var osc = ctx.createOscillator();
+      var gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(784, now);
+      osc.frequency.setValueAtTime(1046.5, now + 0.09);
+      gain.gain.setValueAtTime(0.06, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.25);
+    } catch (e) { /* 무시 */ }
+  }
+
+  function showBrowserNotice(title, body) {
+    try {
+      if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+      var n = new Notification(title || '합동 비서실', {
+        body: String(body || '').slice(0, 120),
+        icon: './icon-192.png'
+      });
+      setTimeout(function () { try { n.close(); } catch (e) { /* 무시 */ } }, 4500);
+    } catch (e) { /* 무시 */ }
+  }
+
+  function pinNotice(it, authorName) {
+    if (!ROOM || !it) return;
+    var notice = {
+      id: it.id,
+      text: String(it.text || '').slice(0, 500),
+      authorName: authorName || '',
+      ts: Date.now()
+    };
+    db.pinnedNotice = notice;
+    renderNoticeBar();
+    patchRoom({ pinnedNotice: notice }).then(function () {
+      toast('상단 공지로 고정했어요');
+    }).catch(function () {
+      toast('공지 고정에 실패했어요');
+    });
+  }
+
+  function unpinNotice() {
+    if (!ROOM) return;
+    db.pinnedNotice = null;
+    renderNoticeBar();
+    patchRoom({ pinnedNotice: null }).then(function () {
+      toast('공지를 내렸어요');
+    }).catch(function () {
+      toast('공지 해제에 실패했어요');
+    });
+  }
+
+  function toggleFilterBar() {
+    if (!els.filterBar) return;
+    var nextHidden = !els.filterBar.hidden;
+    els.filterBar.hidden = nextHidden;
+    if (els.btnSearch) els.btnSearch.setAttribute('aria-expanded', nextHidden ? 'false' : 'true');
+    if (!nextHidden && els.filterQuery) {
+      els.filterQuery.focus();
+    } else if (nextHidden) {
+      filterAuthor = 'all';
+      filterQuery = '';
+      if (els.filterQuery) els.filterQuery.value = '';
+      syncFilterChips();
+      render(true);
+    }
+  }
+
+  function syncFilterChips() {
+    if (!els.filterChips) return;
+    var chips = els.filterChips.querySelectorAll('[data-filter]');
+    for (var i = 0; i < chips.length; i++) {
+      chips[i].setAttribute('aria-pressed',
+        chips[i].getAttribute('data-filter') === filterAuthor ? 'true' : 'false');
+    }
+  }
+
   function openSettings() {
     if (!els.settingsWrap) return;
     applyView(preferredView());
+    updateNotifyUi();
     updateInstallUi();
     els.settingsWrap.hidden = false;
     if (els.btnSettings) els.btnSettings.setAttribute('aria-expanded', 'true');
@@ -1135,12 +1321,37 @@
       row.appendChild(txt);
       row.appendChild(check);
       row.addEventListener('click', function () { chooseMe(id); });
-      list.appendChild(row);
+      var rowWrap = el('div', 'who-row');
+      rowWrap.appendChild(row);
+      var isCore = ORDER.indexOf(id) !== -1;
+      if (me === 'u_yayaya' && !isCore) {
+        var kickBtn = el('button', 'who-kick');
+        kickBtn.type = 'button';
+        kickBtn.textContent = '내보내기';
+        kickBtn.addEventListener('click', function () { kickParticipant(id, p.name); });
+        rowWrap.appendChild(kickBtn);
+      }
+      list.appendChild(rowWrap);
     });
 
     els.sheetWrap.hidden = false;
     els.mePill.setAttribute('aria-expanded', 'true');
     if (els.sheetClose) els.sheetClose.focus();
+  }
+
+  function kickParticipant(id, name) {
+    if (!ROOM || !id) return;
+    var patch = {};
+    patch['pickles/' + id] = null;
+    if (isObj(db.pickles)) delete db.pickles[id];
+    if (me === id) me = 'u_yayaya';
+    openSheet();
+    updateHeader();
+    patchRoom(patch).then(function () {
+      toast((name || '참여자') + ' 님을 방에서 내보냈어요');
+    }).catch(function () {
+      toast('내보내기에 실패했어요');
+    });
   }
 
   function closeSheet() {
@@ -1428,6 +1639,34 @@
       });
     }
     if (els.btnInstallApp) els.btnInstallApp.addEventListener('click', triggerInstallApp);
+    if (els.btnToggleNotify) els.btnToggleNotify.addEventListener('click', toggleNotify);
+    if (els.btnSearch) els.btnSearch.addEventListener('click', toggleFilterBar);
+    if (els.btnFilterClose) els.btnFilterClose.addEventListener('click', toggleFilterBar);
+    if (els.filterQuery) {
+      els.filterQuery.addEventListener('input', function () {
+        filterQuery = els.filterQuery.value || '';
+        render(true);
+      });
+    }
+    if (els.filterChips) {
+      els.filterChips.addEventListener('click', function (e) {
+        var nail = e.target;
+        var chip = nail && nail.closest ? nail.closest('[data-filter]') : null;
+        if (chip) {
+          filterAuthor = chip.getAttribute('data-filter') || 'all';
+          syncFilterChips();
+          render(true);
+        }
+      });
+    }
+    if (els.noticeBarMain) {
+      els.noticeBarMain.addEventListener('click', function () {
+        if (!els.noticeBar) return;
+        var open = els.noticeBar.classList.toggle('is-open');
+        els.noticeBarMain.setAttribute('aria-expanded', open ? 'true' : 'false');
+      });
+    }
+    if (els.btnUnpin) els.btnUnpin.addEventListener('click', unpinNotice);
 
     window.addEventListener('beforeinstallprompt', function (e) {
       e.preventDefault();
@@ -1509,6 +1748,16 @@
       viewModeGroup: document.getElementById('viewModeGroup'),
       btnInstallApp: document.getElementById('btnInstallApp'),
       installHint: document.getElementById('installHint'),
+      btnToggleNotify: document.getElementById('btnToggleNotify'),
+      btnSearch: document.getElementById('btnSearch'),
+      filterBar: document.getElementById('filterBar'),
+      filterQuery: document.getElementById('filterQuery'),
+      btnFilterClose: document.getElementById('btnFilterClose'),
+      filterChips: document.getElementById('filterChips'),
+      noticeBar: document.getElementById('noticeBar'),
+      noticeBarMain: document.getElementById('noticeBarMain'),
+      noticeBarText: document.getElementById('noticeBarText'),
+      btnUnpin: document.getElementById('btnUnpin'),
       btnLock: document.getElementById('btnLock'),
       mePill: document.getElementById('mePill'),
       meAvatar: document.getElementById('meAvatar'),
@@ -1549,6 +1798,8 @@
 
     applyTheme(preferredTheme());
     applyView(preferredView());
+    notifyEnabled = read(LS_NOTIFY) === '1';
+    updateNotifyUi();
     registerServiceWorker();
     db = normalize(null);
     updateIdentity();
