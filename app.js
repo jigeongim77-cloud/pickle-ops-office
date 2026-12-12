@@ -170,8 +170,11 @@
 
   function allMemberIds() {
     var map = {};
+    var kicked = isObj(db.kicked) ? db.kicked : {};
     if (isObj(db.pickles)) {
-      Object.keys(db.pickles).forEach(function (id) { map[id] = true; });
+      Object.keys(db.pickles).forEach(function (id) {
+        if (!kicked[id]) map[id] = true;
+      });
     }
     if (isObj(db.messages)) {
       Object.keys(db.messages).forEach(function (mid) {
@@ -179,7 +182,7 @@
         if (!isObj(m) || !m.author) return;
         if (m.type === 'system' || m.type === 'notice' || m.type === 'result') return;
         if (m.author === 'system') return;
-        map[String(m.author)] = true;
+        if (!kicked[String(m.author)]) map[String(m.author)] = true;
       });
     }
     return Object.keys(map);
@@ -198,7 +201,8 @@
       tasks: isObj(src.tasks) ? src.tasks : {},
       messages: isObj(src.messages) ? src.messages : {},
       pinnedNotice: isObj(src.pinnedNotice) ? src.pinnedNotice : null,
-      readReceipts: isObj(src.readReceipts) ? src.readReceipts : {}
+      readReceipts: isObj(src.readReceipts) ? src.readReceipts : {},
+      kicked: isObj(src.kicked) ? src.kicked : {}
     };
     if (!Object.keys(out.pickles).length) {
       var seed = {};
@@ -1502,8 +1506,7 @@
       row.addEventListener('click', function () { chooseMe(id); });
       var rowWrap = el('div', 'who-row');
       rowWrap.appendChild(row);
-      var isCore = ORDER.indexOf(id) !== -1;
-      if (me === 'u_yayaya' && !isCore) {
+      if (me === 'u_yayaya' && id !== 'u_yayaya') {
         var kickBtn = el('button', 'who-kick');
         kickBtn.type = 'button';
         kickBtn.textContent = '내보내기';
@@ -1519,10 +1522,13 @@
   }
 
   function kickParticipant(id, name) {
-    if (!ROOM || !id) return;
+    if (!ROOM || !id || id === 'u_yayaya') return;
     var patch = {};
     patch['pickles/' + id] = null;
+    patch['kicked/' + id] = true;
     if (isObj(db.pickles)) delete db.pickles[id];
+    if (!isObj(db.kicked)) db.kicked = {};
+    db.kicked[id] = true;
     if (me === id) me = 'u_yayaya';
     openSheet();
     updateHeader();
