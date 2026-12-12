@@ -305,6 +305,7 @@
     els.meName.textContent = p.name;
     els.headHint.textContent = p.role || (isBot(p.kind) ? '피클' : '사람');
     els.sendAs.textContent = p.name + '로 보내기';
+    if (els.btnBoard) els.btnBoard.hidden = (me !== 'u_yayaya');
   }
 
   /* ── 대화 목록 ───────────────────────────────────────────────────────── */
@@ -1989,6 +1990,7 @@
       joinAsForm: document.getElementById('joinAsForm'),
       joinAsInput: document.getElementById('joinAsInput'),
       btnInvite: document.getElementById('btnInvite'),
+      btnBoard: document.getElementById('btnBoard'),
       inviteWrap: document.getElementById('inviteWrap'),
       inviteDim: document.getElementById('inviteDim'),
       inviteName: document.getElementById('inviteName'),

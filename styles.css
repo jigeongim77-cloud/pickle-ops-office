@@ -830,6 +830,8 @@ html[data-theme="dark"] .msg-unread {
 }
 
 .btn-invite:active { opacity: 0.78; }
+.btn-board { margin-left: 6px; text-decoration: none; }
+.btn-board[hidden] { display: none; }
 
 .join-as-form {
   display: flex;
