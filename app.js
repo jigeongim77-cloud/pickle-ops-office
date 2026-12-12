@@ -608,6 +608,17 @@
 
   function saveBlobWithPrompt(blob, filename) {
     var name = String(filename || 'video.mp4').replace(/[\\/:*?"<>|]/g, '_');
+    var mime = blob && blob.type ? blob.type : 'video/mp4';
+    function fallbackAnchor() {
+      var a = document.createElement('a');
+      var url = URL.createObjectURL(blob);
+      a.href = url;
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 2000);
+      toast('다운로드를 시작했어요');
+    }
     if (typeof window.showSaveFilePicker === 'function') {
       return window.showSaveFilePicker({ suggestedName: name }).then(function (handle) {
         return handle.createWritable().then(function (writable) {
@@ -617,22 +628,21 @@
         toast('저장했어요 · ' + name);
       }).catch(function (err) {
         if (err && err.name === 'AbortError') return;
-        var a = document.createElement('a');
-        a.href = URL.createObjectURL(blob);
-        a.download = name;
-        document.body.appendChild(a);
-        a.click();
-        setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+        fallbackAnchor();
       });
     }
-    var a = document.createElement('a');
-    var url = URL.createObjectURL(blob);
-    a.href = url;
-    a.download = name;
-    document.body.appendChild(a);
-    a.click();
-    setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 1500);
-    toast('다운로드를 시작했어요');
+    try {
+      var file = new File([blob], name, { type: mime });
+      if (navigator.share && (!navigator.canShare || navigator.canShare({ files: [file] }))) {
+        return navigator.share({ files: [file], title: name }).then(function () {
+          toast('저장·공유했어요 · ' + name);
+        }).catch(function (err) {
+          if (err && err.name === 'AbortError') return;
+          fallbackAnchor();
+        });
+      }
+    } catch (_) {}
+    fallbackAnchor();
     return Promise.resolve();
   }
 
