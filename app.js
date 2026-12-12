@@ -1967,8 +1967,8 @@
 
   function deleteMessage(it) {
     if (!ROOM || !it || !it.id) return;
-    if (!isHost() && it.author !== me) {
-      toast('방장이나 보낸 사람만 삭제할 수 있어요');
+    if (!isHost()) {
+      toast('메시지 삭제는 방장만 할 수 있어요');
       return;
     }
     if (it.pending) {
@@ -2031,7 +2031,7 @@
       label: '👍 좋아요',
       run: function () { toggleReaction(it, '👍'); }
     });
-    if (isHost() || it.author === me) {
+    if (isHost()) {
       actions.push({
         label: '🗑️ 삭제하기',
         danger: true,
