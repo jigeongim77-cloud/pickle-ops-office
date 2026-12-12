@@ -78,6 +78,8 @@
   var notifyEnabled = false;
   var hydrated = false;
   var seenMsgIds = {};
+  var replyDraft = null;
+  var lastSentReadTs = 0;
   var els = {};
 
   /* ── 유틸 ───────────────────────────────────────────────────────────── */
@@ -178,7 +180,8 @@
       pickles: isObj(src.pickles) ? src.pickles : {},
       tasks: isObj(src.tasks) ? src.tasks : {},
       messages: isObj(src.messages) ? src.messages : {},
-      pinnedNotice: isObj(src.pinnedNotice) ? src.pinnedNotice : null
+      pinnedNotice: isObj(src.pinnedNotice) ? src.pinnedNotice : null,
+      readReceipts: isObj(src.readReceipts) ? src.readReceipts : {}
     };
     if (!Object.keys(out.pickles).length) {
       var seed = {};
@@ -337,7 +340,9 @@
         task: list.length ? list[0] : null,
         tasks: list,
         status: statusSummary(list, m.status),
-        isTask: m.isTask === true || list.length > 0
+        isTask: m.isTask === true || list.length > 0,
+        replyTo: isObj(m.replyTo) ? m.replyTo : null,
+        reactions: isObj(m.reactions) ? m.reactions : null
       });
     });
 
@@ -368,11 +373,59 @@
     return items;
   }
 
+  function reactSig(reactions) {
+    if (!isObj(reactions)) return '';
+    return Object.keys(reactions).sort().map(function (em) {
+      var users = isObj(reactions[em]) ? Object.keys(reactions[em]).filter(function (u) {
+        return !!reactions[em][u];
+      }).sort() : [];
+      return users.length ? em + ':' + users.join(',') : '';
+    }).filter(Boolean).join(';');
+  }
+
+  function unreadCountFor(it) {
+    if (!it || it.sys || !it.ts) return 0;
+    var pickles = isObj(db.pickles) ? db.pickles : {};
+    var receipts = isObj(db.readReceipts) ? db.readReceipts : {};
+    var unread = 0;
+    Object.keys(pickles).forEach(function (uid) {
+      var p = pickles[uid];
+      if (!p || isBot(p.kind)) return;
+      if (uid === it.author) return;
+      var rTs = Number(receipts[uid]) || 0;
+      if (rTs < it.ts) unread++;
+    });
+    return unread;
+  }
+
+  function markRoomRead(allItems) {
+    if (!ROOM || document.hidden || !allItems || !allItems.length) return;
+    var p = person(me);
+    if (isBot(p.kind)) return;
+    var latestTs = 0;
+    for (var i = allItems.length - 1; i >= 0; i--) {
+      if (allItems[i].ts && !allItems[i].pending) {
+        latestTs = allItems[i].ts;
+        break;
+      }
+    }
+    if (!latestTs) return;
+    var curSaved = Number((db.readReceipts || {})[me]) || 0;
+    var targetTs = Math.max(latestTs, Date.now());
+    if (curSaved >= latestTs && lastSentReadTs >= latestTs) return;
+    lastSentReadTs = targetTs;
+    if (!isObj(db.readReceipts)) db.readReceipts = {};
+    db.readReceipts[me] = targetTs;
+    var patch = {};
+    patch['readReceipts/' + me] = targetTs;
+    patchRoom(patch).catch(function () { /* 무시 */ });
+  }
+
   function signature(items) {
-    var parts = [me, memberCount(), connected ? '1' : '0'];
+    var parts = [me, memberCount(), connected ? '1' : '0', JSON.stringify(db.readReceipts || {})];
     items.forEach(function (it) {
       parts.push([it.key, it.ts, it.author, it.sys ? 1 : 0,
-        it.isTask ? 1 : 0, it.status, it.text].join('\u0001'));
+        it.isTask ? 1 : 0, it.status, it.text, reactSig(it.reactions)].join('\u0001'));
     });
     return parts.join('\u0002');
   }
@@ -454,25 +507,87 @@
 
     var line = el('div', 'msg-line');
     var bubble = el('div', 'bubble');
-    bubble.textContent = it.text;
+    if (it.replyTo && it.replyTo.text) {
+      var quote = el('div', 'reply-quote');
+      var qWho = el('span', 'reply-quote-who');
+      qWho.textContent = it.replyTo.authorName || '답장';
+      var qText = el('span', 'reply-quote-text');
+      qText.textContent = it.replyTo.text;
+      quote.appendChild(qWho);
+      quote.appendChild(qText);
+      bubble.appendChild(quote);
+    }
+    var txtNode = document.createTextNode(it.text);
+    bubble.appendChild(txtNode);
     if (it.isTask) badgesOf(it).forEach(function (b) { bubble.appendChild(b); });
 
     var meta = el('div', 'msg-meta');
-    var pinBtn = el('button', 'pin-btn');
+    var acts = el('div', 'msg-actions');
+
+    var replyBtn = el('button', 'msg-act-btn');
+    replyBtn.type = 'button';
+    replyBtn.textContent = '↩️';
+    replyBtn.title = '답장하기';
+    replyBtn.setAttribute('aria-label', '답장하기');
+    replyBtn.addEventListener('click', function () { startReply(it, p.name); });
+
+    var likeBtn = el('button', 'msg-act-btn');
+    likeBtn.type = 'button';
+    likeBtn.textContent = '👍';
+    likeBtn.title = '좋아요 반응';
+    likeBtn.setAttribute('aria-label', '좋아요 반응');
+    likeBtn.addEventListener('click', function () { toggleReaction(it, '👍'); });
+
+    var pinBtn = el('button', 'msg-act-btn');
     pinBtn.type = 'button';
     pinBtn.textContent = '📌';
     pinBtn.title = '상단 공지로 고정';
     pinBtn.setAttribute('aria-label', '상단 공지로 고정');
     pinBtn.addEventListener('click', function () { pinNotice(it, p.name); });
 
+    acts.appendChild(replyBtn);
+    acts.appendChild(likeBtn);
+    acts.appendChild(pinBtn);
+
     var time = el('span', 'msg-time');
     time.textContent = hhmm(it.ts);
 
-    meta.appendChild(pinBtn);
-    meta.appendChild(time);
+    var unread = unreadCountFor(it);
+    if (unread > 0) {
+      var uEl = el('span', 'msg-unread');
+      uEl.textContent = String(unread);
+      meta.appendChild(acts);
+      meta.appendChild(uEl);
+      meta.appendChild(time);
+    } else {
+      meta.appendChild(acts);
+      meta.appendChild(time);
+    }
     line.appendChild(bubble);
     line.appendChild(meta);
     body.appendChild(line);
+
+    if (isObj(it.reactions)) {
+      var emojis = Object.keys(it.reactions).filter(function (em) {
+        var uMap = it.reactions[em];
+        return isObj(uMap) && Object.keys(uMap).some(function (u) { return !!uMap[u]; });
+      });
+      if (emojis.length) {
+        var reacts = el('div', 'reacts');
+        emojis.forEach(function (em) {
+          var uMap = it.reactions[em];
+          var users = Object.keys(uMap).filter(function (u) { return !!uMap[u]; });
+          var pill = el('button', 'react-pill');
+          pill.type = 'button';
+          pill.setAttribute('aria-pressed', uMap[me] ? 'true' : 'false');
+          pill.textContent = em + ' ' + users.length;
+          pill.addEventListener('click', function () { toggleReaction(it, em); });
+          reacts.appendChild(pill);
+        });
+        body.appendChild(reacts);
+      }
+    }
+
     row.appendChild(body);
     return row;
   }
@@ -577,6 +692,7 @@
     if (!els.feed) return;
     var allItems = buildItems();
     checkNewMessages(allItems);
+    markRoomRead(allItems);
     renderNoticeBar();
 
     var items = filterItems(allItems);
@@ -663,6 +779,11 @@
 
     var msg = { id: msgId, author: me, type: 'text', text: text };
     var wireMsg = { id: msgId, author: me, type: 'text', text: text, ts: SV_TS };
+    if (replyDraft && replyDraft.text) {
+      msg.replyTo = replyDraft;
+      wireMsg.replyTo = replyDraft;
+      clearReply();
+    }
     msg.ts = ts;
     var who = targets.length ? targets : ['p_pkl'];
 
@@ -1180,6 +1301,47 @@
     } catch (e) { /* 무시 */ }
   }
 
+  function startReply(it, authorName) {
+    if (!it) return;
+    replyDraft = {
+      id: it.id,
+      authorName: authorName || person(it.author).name,
+      text: String(it.text || '').replace(/\s+/g, ' ').trim().slice(0, 100)
+    };
+    if (els.replyBarWho) els.replyBarWho.textContent = '↩️ ' + replyDraft.authorName + ' 에게 답장';
+    if (els.replyBarText) els.replyBarText.textContent = replyDraft.text;
+    if (els.replyBar) els.replyBar.hidden = false;
+    if (els.input) {
+      try { els.input.focus(); } catch (e) { /* 무시 */ }
+    }
+  }
+
+  function clearReply() {
+    replyDraft = null;
+    if (els.replyBar) els.replyBar.hidden = true;
+  }
+
+  function toggleReaction(it, emoji) {
+    if (!ROOM || !it || !it.id || String(it.key || '').indexOf('m:') !== 0) return;
+    var msgObj = isObj(db.messages) && isObj(db.messages[it.id]) ? db.messages[it.id] : null;
+    if (!msgObj) return;
+    if (!isObj(msgObj.reactions)) msgObj.reactions = {};
+    if (!isObj(msgObj.reactions[emoji])) msgObj.reactions[emoji] = {};
+    var active = !!msgObj.reactions[emoji][me];
+    var patch = {};
+    if (active) {
+      delete msgObj.reactions[emoji][me];
+      patch['messages/' + it.id + '/reactions/' + emoji + '/' + me] = null;
+    } else {
+      msgObj.reactions[emoji][me] = true;
+      patch['messages/' + it.id + '/reactions/' + emoji + '/' + me] = true;
+    }
+    render(true);
+    patchRoom(patch).catch(function () {
+      toast('반응 저장에 실패했어요');
+    });
+  }
+
   function pinNotice(it, authorName) {
     if (!ROOM || !it) return;
     var notice = {
@@ -1667,6 +1829,7 @@
       });
     }
     if (els.btnUnpin) els.btnUnpin.addEventListener('click', unpinNotice);
+    if (els.btnReplyCancel) els.btnReplyCancel.addEventListener('click', clearReply);
 
     window.addEventListener('beforeinstallprompt', function (e) {
       e.preventDefault();
@@ -1758,6 +1921,10 @@
       noticeBarMain: document.getElementById('noticeBarMain'),
       noticeBarText: document.getElementById('noticeBarText'),
       btnUnpin: document.getElementById('btnUnpin'),
+      replyBar: document.getElementById('replyBar'),
+      replyBarWho: document.getElementById('replyBarWho'),
+      replyBarText: document.getElementById('replyBarText'),
+      btnReplyCancel: document.getElementById('btnReplyCancel'),
       btnLock: document.getElementById('btnLock'),
       mePill: document.getElementById('mePill'),
       meAvatar: document.getElementById('meAvatar'),

@@ -11,7 +11,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23FEE500'/%3E%3Cpath d='M8 12.5c0-2.5 3.6-4.5 8-4.5s8 2 8 4.5-3.6 4.5-8 4.5c-.8 0-1.6-.05-2.3-.15L10 19l.7-3.1C8.6 14.9 8 13.8 8 12.5z' fill='%233B1E00'/%3E%3C/svg%3E" />
 <link rel="apple-touch-icon" href="./icon-192.png" />
 <link rel="manifest" href="./manifest.webmanifest" />
-<link rel="stylesheet" href="./styles.css?v=20261212d" />
+<link rel="stylesheet" href="./styles.css?v=20261212e" />
 </head>
 
 <body>
@@ -84,6 +84,14 @@
 
   <!-- ── 입력창 ── -->
   <footer class="composer">
+    <div class="reply-bar" id="replyBar" hidden>
+      <div class="reply-bar-body">
+        <span class="reply-bar-who" id="replyBarWho"></span>
+        <span class="reply-bar-text" id="replyBarText"></span>
+      </div>
+      <button class="reply-bar-close" id="btnReplyCancel" type="button" aria-label="답장 취소">✕</button>
+    </div>
+
     <div class="chips" id="chips">
       <button class="chip" type="button" data-mention="@P클">@P클</button>
       <button class="chip" type="button" data-mention="@GOODHOLY">@GOODHOLY</button>
@@ -216,7 +224,7 @@
   <div class="noscript">합동 비서실은 JavaScript 가 필요합니다. 브라우저 설정에서 JavaScript 를 켜 주세요.</div>
 </noscript>
 
-<script src="./config.js?v=20261212d"></script>
-<script src="./app.js?v=20261212d"></script>
+<script src="./config.js?v=20261212e"></script>
+<script src="./app.js?v=20261212e"></script>
 </body>
 </html>
