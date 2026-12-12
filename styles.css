@@ -833,6 +833,18 @@ html[data-theme="dark"] .msg-unread {
 .btn-board { margin-left: 6px; text-decoration: none; }
 .btn-board[hidden] { display: none; }
 
+.board-sheet { max-height: 82vh; overflow-y: auto; }
+.board-body { display: flex; flex-direction: column; gap: 12px; margin: 10px 0 12px; }
+.board-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.board-stat { padding: 10px 12px; border-radius: 12px; background: var(--field); }
+.board-stat-k { font-size: 11px; color: var(--muted); font-weight: 600; }
+.board-stat-v { margin-top: 2px; font-size: 20px; font-weight: 800; color: var(--text); }
+.board-sec-title { font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: 6px; }
+.board-list { display: flex; flex-direction: column; gap: 6px; }
+.board-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border-radius: 10px; background: var(--field); font-size: 12px; }
+.board-row-main { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--text); }
+.board-row-sub { flex: none; font-size: 11px; color: var(--muted); font-weight: 700; }
+
 .join-as-form {
   display: flex;
   gap: 6px;

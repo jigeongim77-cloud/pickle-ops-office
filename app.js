@@ -1458,6 +1458,60 @@
     }
   }
 
+  function renderBoard() {
+    if (!els.boardBody) return;
+    var d = window.BOARD_DATA;
+    if (!d || !d.summary) {
+      els.boardBody.innerHTML = '<div class="board-row"><span class="board-row-main">불러온 현황 데이터가 없어요.</span></div>';
+      return;
+    }
+    var s = d.summary || {};
+    var html = '<div class="board-grid">'
+      + '<div class="board-stat"><div class="board-stat-k">총 응모 완료</div><div class="board-stat-v">' + esc(s.done || 0) + '건</div></div>'
+      + '<div class="board-stat"><div class="board-stat-k">참여 제외</div><div class="board-stat-v">' + esc(s.skip || 0) + '건</div></div>'
+      + '<div class="board-stat"><div class="board-stat-k">직접 참여 추천</div><div class="board-stat-v">' + esc(s.recommended || 0) + '건</div></div>'
+      + '<div class="board-stat"><div class="board-stat-k">AI 공모전</div><div class="board-stat-v">' + esc((d.ai && d.ai.items ? d.ai.items.length : 0)) + '건</div></div>'
+      + '</div>';
+    if (Array.isArray(d.by_date) && d.by_date.length) {
+      html += '<div><div class="board-sec-title">최근 일자별 현황</div><div class="board-list">';
+      d.by_date.slice(-5).reverse().forEach(function (r) {
+        html += '<div class="board-row"><span class="board-row-main">' + esc(r.d) + '</span><span class="board-row-sub">완료 ' + esc(r.c) + ' · 제외 ' + esc(r.s) + '</span></div>';
+      });
+      html += '</div></div>';
+    }
+    if (Array.isArray(d.login_breakdown) && d.login_breakdown.length) {
+      html += '<div><div class="board-sec-title">로그인·인증 필요 순위</div><div class="board-list">';
+      d.login_breakdown.slice(0, 5).forEach(function (r) {
+        html += '<div class="board-row"><span class="board-row-main">' + esc(r.label) + '</span><span class="board-row-sub">' + esc(r.n) + '건 (' + esc(r.pct) + '%)</span></div>';
+      });
+      html += '</div></div>';
+    }
+    if (Array.isArray(d.rec) && d.rec.length) {
+      html += '<div><div class="board-sec-title">직접 참여 추천 주요 건</div><div class="board-list">';
+      d.rec.slice(0, 5).forEach(function (r) {
+        html += '<div class="board-row"><span class="board-row-main">' + esc(r.t || r.o || '추천 건') + '</span><span class="board-row-sub">' + esc(r.d || '') + '</span></div>';
+      });
+      html += '</div></div>';
+    }
+    els.boardBody.innerHTML = html;
+  }
+
+  function openBoard() {
+    if (me !== 'u_yayaya' || !els.boardWrap) return;
+    renderBoard();
+    els.boardWrap.hidden = false;
+    if (els.btnBoard) els.btnBoard.setAttribute('aria-expanded', 'true');
+  }
+
+  function closeBoard() {
+    if (!els.boardWrap) return;
+    els.boardWrap.hidden = true;
+    if (els.btnBoard) {
+      els.btnBoard.setAttribute('aria-expanded', 'false');
+      els.btnBoard.focus();
+    }
+  }
+
   function triggerInstallApp() {
     if (isStandaloneApp()) return;
     if (deferredInstall) {
@@ -1895,6 +1949,9 @@
     els.sheetDim.addEventListener('click', closeSheet);
     if (els.joinAsForm) els.joinAsForm.addEventListener('submit', joinAsNewFriend);
     if (els.btnInvite) els.btnInvite.addEventListener('click', openInvite);
+    if (els.btnBoard) els.btnBoard.addEventListener('click', openBoard);
+    if (els.boardClose) els.boardClose.addEventListener('click', closeBoard);
+    if (els.boardDim) els.boardDim.addEventListener('click', closeBoard);
     if (els.inviteClose) els.inviteClose.addEventListener('click', closeInvite);
     if (els.inviteDim) els.inviteDim.addEventListener('click', closeInvite);
     if (els.inviteName) els.inviteName.addEventListener('input', refreshInviteUrl);
@@ -1991,6 +2048,10 @@
       joinAsInput: document.getElementById('joinAsInput'),
       btnInvite: document.getElementById('btnInvite'),
       btnBoard: document.getElementById('btnBoard'),
+      boardWrap: document.getElementById('boardWrap'),
+      boardDim: document.getElementById('boardDim'),
+      boardBody: document.getElementById('boardBody'),
+      boardClose: document.getElementById('boardClose'),
       inviteWrap: document.getElementById('inviteWrap'),
       inviteDim: document.getElementById('inviteDim'),
       inviteName: document.getElementById('inviteName'),
