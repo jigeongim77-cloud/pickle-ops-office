@@ -2090,6 +2090,12 @@
       { id: 'all', label: '전체', count: totalCount, lastTs: 0, member: false },
       { id: 'tasks', label: '⚡ 지시', count: taskCount, lastTs: 0, member: false }
     ];
+    if (isHost() && isObj(db.readReceipts)) {
+      Object.keys(db.readReceipts).forEach(function (uid) {
+        var rts = Number(db.readReceipts[uid]) || 0;
+        if (rts > (lastTs[uid] || 0)) lastTs[uid] = rts;
+      });
+    }
     var order = ['p_pkl', 'p_goodholy', 'p_jaekyung', 'p_muse', 'u_mxk69ida76t', 'u_yayaya'];
     var seen = {};
     order.forEach(function (id) {
