@@ -169,12 +169,21 @@
     };
   }
 
+  function isDupKeyringGuest(id) {
+    if (!id || id === 'u_mxk69ida76t' || !isObj(db.pickles) || !db.pickles['u_mxk69ida76t']) return false;
+    var p = db.pickles[id];
+    if (!isObj(p)) return false;
+    var nm = String(p.name || '').trim();
+    var rl = String(p.role || '').trim();
+    return rl === '참여자' && (nm === '꼬맹이' || nm === '키링' || nm === '꼬맹이 키링');
+  }
+
   function allMemberIds() {
     var map = {};
     var kicked = isObj(db.kicked) ? db.kicked : {};
     if (isObj(db.pickles)) {
       Object.keys(db.pickles).forEach(function (id) {
-        if (!kicked[id]) map[id] = true;
+        if (!kicked[id] && !isDupKeyringGuest(id)) map[id] = true;
       });
     }
     if (isObj(db.messages)) {
