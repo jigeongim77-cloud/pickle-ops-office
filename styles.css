@@ -463,7 +463,6 @@ html[data-view="wide"] .room {
   flex: none;
   font-size: 10.5px;
   color: var(--muted);
-  padding-bottom: 2px;
   white-space: nowrap;
 }
 
@@ -1063,14 +1062,17 @@ html[data-theme="dark"] .msg-unread {
 
 /* ── 말풍선 메타(시간 + 공지 고정) & 내보내기 ───────────────────────── */
 .msg-meta {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
   flex: none;
+  padding-bottom: 2px;
 }
 
-.msg.mine .msg-meta { align-items: flex-end; }
+.msg.mine .msg-meta {
+  flex-direction: row-reverse;
+}
 
 .pin-btn {
   font-size: 11px;
