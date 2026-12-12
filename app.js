@@ -168,8 +168,25 @@
     };
   }
 
+  function allMemberIds() {
+    var map = {};
+    if (isObj(db.pickles)) {
+      Object.keys(db.pickles).forEach(function (id) { map[id] = true; });
+    }
+    if (isObj(db.messages)) {
+      Object.keys(db.messages).forEach(function (mid) {
+        var m = db.messages[mid];
+        if (!isObj(m) || !m.author) return;
+        if (m.type === 'system' || m.type === 'notice' || m.type === 'result') return;
+        if (m.author === 'system') return;
+        map[String(m.author)] = true;
+      });
+    }
+    return Object.keys(map);
+  }
+
   function memberCount() {
-    var n = isObj(db.pickles) ? Object.keys(db.pickles).length : 0;
+    var n = allMemberIds().length;
     return n || ORDER.length;
   }
 
@@ -225,7 +242,7 @@
       { id: 'p_muse', mention: '@뮤즈' }
     ];
     var seenNames = { '@P클': true, '@GOODHOLY': true, '@메론': true, '@뮤즈': true };
-    Object.keys(db.pickles || {}).forEach(function (id) {
+    allMemberIds().forEach(function (id) {
       if (id === 'p_pkl' || id === 'p_goodholy' || id === 'p_jaekyung' || id === 'p_muse') return;
       if (id === me) return;
       var p = person(id);
