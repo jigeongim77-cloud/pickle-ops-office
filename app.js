@@ -1467,7 +1467,7 @@
     list.setAttribute('role', 'radiogroup');
 
     var ids = ORDER.slice();
-    Object.keys(db.pickles || {}).forEach(function (id) {
+    allMemberIds().forEach(function (id) {
       if (ids.indexOf(id) === -1) ids.push(id);
     });
 
