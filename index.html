@@ -95,15 +95,30 @@
     <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="inviteTitle">
       <div class="sheet-grab" aria-hidden="true"></div>
       <h2 class="sheet-title" id="inviteTitle">👥 친구 부르기</h2>
-      <p class="sheet-sub">아래 초대 링크를 복사해서 보내면, 친구가 링크를 열자마자 비밀 방 코드 입력 없이 바로 들어와요.</p>
+      <p class="sheet-sub">친구 이름을 적고 링크를 복사해 보내면, 방 코드(비번) 입력 없이 바로 그 이름으로 들어와요.</p>
 
       <div class="invite-box">
+        <input class="join-as-input" id="inviteName" type="text" maxlength="20" placeholder="초대할 친구 이름 (비우면 들어올 때 직접 입력)" aria-label="초대할 친구 이름" />
         <input class="invite-url" id="inviteUrl" type="text" readonly aria-label="초대 링크" />
         <button class="invite-copy" id="btnCopyInvite" type="button">링크 복사</button>
       </div>
       <p class="invite-note">방 코드가 링크에 함께 담겨 있어요. 믿을 수 있는 친구에게만 보내세요.</p>
 
       <button class="sheet-close" id="inviteClose" type="button">닫기</button>
+    </div>
+  </div>
+
+  <!-- ── 초대 입장 시 내 이름 설정 시트 ── -->
+  <div class="sheet-wrap" id="welcomeNameWrap" hidden>
+    <div class="sheet-dim" id="welcomeNameDim"></div>
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="welcomeNameTitle">
+      <div class="sheet-grab" aria-hidden="true"></div>
+      <h2 class="sheet-title" id="welcomeNameTitle">👋 합동 비서실에 오신 걸 환영해요</h2>
+      <p class="sheet-sub">방에서 쓸 내 이름을 입력하면 바로 대화를 시작할 수 있어요.</p>
+      <form class="join-as-form" id="welcomeNameForm" autocomplete="off">
+        <input class="join-as-input" id="welcomeNameInput" type="text" maxlength="20" placeholder="내 이름 (예: 민수)" aria-label="내 이름" />
+        <button class="join-as-btn" id="welcomeNameBtn" type="submit">입장</button>
+      </form>
     </div>
   </div>
 

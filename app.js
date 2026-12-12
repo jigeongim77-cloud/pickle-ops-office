@@ -69,6 +69,7 @@
   var deniedNoticed = false;
   var lastWriteAt = 0;
   var unlocking = false;
+  var pendingInvite = null;
   var els = {};
 
   /* ── 유틸 ───────────────────────────────────────────────────────────── */
@@ -896,6 +897,16 @@
     scrollBottom(false);
     syncSendBtn();
 
+    if (pendingInvite) {
+      var inv = pendingInvite;
+      pendingInvite = null;
+      if (inv.name) {
+        ensureFriendAndSelect(inv.name, true);
+      } else if (!read(LS_ME)) {
+        openWelcomeName();
+      }
+    }
+
     poll();
     startPolling();
 
@@ -1003,18 +1014,24 @@
   function buildInviteUrl() {
     if (!ROOM) return '';
     var base = window.location.origin + window.location.pathname;
-    return base + '#code=' + encodeURIComponent(ROOM);
+    var url = base + '#code=' + encodeURIComponent(ROOM);
+    var name = els.inviteName
+      ? String(els.inviteName.value || '').replace(/\s+/g, ' ').trim()
+      : '';
+    if (name) url += '&name=' + encodeURIComponent(name);
+    return url;
+  }
+
+  function refreshInviteUrl() {
+    if (els.inviteUrl) els.inviteUrl.value = buildInviteUrl();
   }
 
   function openInvite() {
     if (!ROOM || !els.inviteWrap) return;
-    var url = buildInviteUrl();
-    if (els.inviteUrl) {
-      els.inviteUrl.value = url;
-    }
+    refreshInviteUrl();
     els.inviteWrap.hidden = false;
     if (els.btnInvite) els.btnInvite.setAttribute('aria-expanded', 'true');
-    if (els.btnCopyInvite) els.btnCopyInvite.focus();
+    if (els.inviteName) els.inviteName.focus();
   }
 
   function closeInvite() {
@@ -1059,13 +1076,28 @@
     });
   }
 
-  function joinAsNewFriend(e) {
-    e.preventDefault();
-    if (!ROOM || !els.joinAsInput) return;
-    var name = String(els.joinAsInput.value || '').replace(/\s+/g, ' ').trim();
-    if (!name) {
-      toast('이름을 입력해 주세요');
-      els.joinAsInput.focus();
+  function findHumanByName(name) {
+    var target = String(name || '').trim();
+    if (!target || !isObj(db.pickles)) return '';
+    var keys = Object.keys(db.pickles);
+    for (var i = 0; i < keys.length; i++) {
+      var k = keys[i];
+      var p = db.pickles[k];
+      if (p && !isBot(p.kind) && String(p.name || '').trim() === target) {
+        return k;
+      }
+    }
+    return '';
+  }
+
+  function ensureFriendAndSelect(rawName, silent) {
+    var name = String(rawName || '').replace(/\s+/g, ' ').trim();
+    if (!name || !ROOM) return;
+    var existingId = findHumanByName(name);
+    if (existingId) {
+      chooseMe(existingId);
+      updateHeader();
+      if (!silent) toast(name + ' 님으로 입장했어요');
       return;
     }
     var newId = uid('u_');
@@ -1083,7 +1115,6 @@
     patch['pickles/' + newId] = friend;
     if (!isObj(db.pickles)) db.pickles = {};
     db.pickles[newId] = friend;
-    els.joinAsInput.value = '';
     chooseMe(newId);
     updateHeader();
     patchRoom(patch).then(function () {
@@ -1093,10 +1124,52 @@
     });
   }
 
+  function joinAsNewFriend(e) {
+    e.preventDefault();
+    if (!ROOM || !els.joinAsInput) return;
+    var name = String(els.joinAsInput.value || '').replace(/\s+/g, ' ').trim();
+    if (!name) {
+      toast('이름을 입력해 주세요');
+      els.joinAsInput.focus();
+      return;
+    }
+    els.joinAsInput.value = '';
+    ensureFriendAndSelect(name, false);
+  }
+
+  function openWelcomeName() {
+    if (!els.welcomeNameWrap) return;
+    els.welcomeNameWrap.hidden = false;
+    if (els.welcomeNameInput) {
+      setTimeout(function () { try { els.welcomeNameInput.focus(); } catch (e) { /* 무시 */ } }, 60);
+    }
+  }
+
+  function closeWelcomeName() {
+    if (!els.welcomeNameWrap) return;
+    els.welcomeNameWrap.hidden = true;
+  }
+
+  function submitWelcomeName(e) {
+    e.preventDefault();
+    if (!els.welcomeNameInput) return;
+    var name = String(els.welcomeNameInput.value || '').replace(/\s+/g, ' ').trim();
+    if (!name) {
+      toast('내 이름을 입력해 주세요');
+      els.welcomeNameInput.focus();
+      return;
+    }
+    els.welcomeNameInput.value = '';
+    closeWelcomeName();
+    ensureFriendAndSelect(name, false);
+  }
+
   function readInviteFromUrl() {
     var rawHash = String(window.location.hash || '').replace(/^#/, '');
     var rawSearch = String(window.location.search || '').replace(/^\?/, '');
     var sources = [rawHash, rawSearch];
+    var code = '';
+    var name = '';
     for (var i = 0; i < sources.length; i++) {
       var s = sources[i];
       if (!s) continue;
@@ -1104,16 +1177,17 @@
       for (var j = 0; j < parts.length; j++) {
         var kv = parts[j].split('=');
         var k = decodeURIComponent(kv[0] || '');
-        if ((k === 'code' || k === 'join' || k === 'room') && kv.length > 1) {
+        if (kv.length > 1) {
           var v = decodeURIComponent(kv.slice(1).join('=') || '').trim();
-          if (v) return v;
+          if ((k === 'code' || k === 'join' || k === 'room') && v && !code) code = v;
+          if ((k === 'name' || k === 'as') && v && !name) name = v;
         }
       }
-      if (i === 0 && CODE_RE.test(s) && s.length >= MIN_CODE) {
-        return s;
+      if (!code && i === 0 && CODE_RE.test(s) && s.length >= MIN_CODE) {
+        code = s;
       }
     }
-    return '';
+    return code ? { code: code, name: name } : null;
   }
 
   function clearInviteFromUrl() {
@@ -1212,7 +1286,10 @@
     if (els.btnInvite) els.btnInvite.addEventListener('click', openInvite);
     if (els.inviteClose) els.inviteClose.addEventListener('click', closeInvite);
     if (els.inviteDim) els.inviteDim.addEventListener('click', closeInvite);
+    if (els.inviteName) els.inviteName.addEventListener('input', refreshInviteUrl);
     if (els.btnCopyInvite) els.btnCopyInvite.addEventListener('click', copyInviteLink);
+    if (els.welcomeNameForm) els.welcomeNameForm.addEventListener('submit', submitWelcomeName);
+    if (els.welcomeNameDim) els.welcomeNameDim.addEventListener('click', closeWelcomeName);
     if (els.inviteUrl) {
       els.inviteUrl.addEventListener('click', function () {
         try { els.inviteUrl.select(); } catch (e) { /* 무시 */ }
@@ -1279,9 +1356,14 @@
       btnInvite: document.getElementById('btnInvite'),
       inviteWrap: document.getElementById('inviteWrap'),
       inviteDim: document.getElementById('inviteDim'),
+      inviteName: document.getElementById('inviteName'),
       inviteUrl: document.getElementById('inviteUrl'),
       btnCopyInvite: document.getElementById('btnCopyInvite'),
       inviteClose: document.getElementById('inviteClose'),
+      welcomeNameWrap: document.getElementById('welcomeNameWrap'),
+      welcomeNameDim: document.getElementById('welcomeNameDim'),
+      welcomeNameForm: document.getElementById('welcomeNameForm'),
+      welcomeNameInput: document.getElementById('welcomeNameInput'),
       toast: document.getElementById('toast'),
       gate: document.getElementById('roomGate'),
       gateForm: document.getElementById('gateForm'),
@@ -1307,11 +1389,12 @@
       return;
     }
 
-    /* 초대 링크(#code=...)가 있으면 주소를 정리한 뒤 비번 입력 없이 바로 입장한다. */
+    /* 초대 링크(#code=...&name=...)가 있으면 주소를 정리한 뒤 비번 입력 없이 바로 입장한다. */
     var invited = readInviteFromUrl();
-    if (invited) {
+    if (invited && invited.code) {
+      pendingInvite = invited;
       clearInviteFromUrl();
-      tryUnlock(invited, false);
+      tryUnlock(invited.code, false);
       return;
     }
 
