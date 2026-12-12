@@ -1027,16 +1027,14 @@
     }
 
     var line = el('div', 'msg-line');
-    var bubble = el('div', 'bubble' + (isHost() ? ' can-pin' : ''));
-    if (isHost()) {
-      bubble.title = '눌러서 상단 공지로 고정';
-      bubble.addEventListener('click', function (e) {
-        if (e.target && e.target.closest && e.target.closest('a, button, video, iframe')) return;
-        var sel = window.getSelection ? String(window.getSelection() || '') : '';
-        if (sel.trim()) return;
-        pinNotice(it, p.name);
-      });
-    }
+    var bubble = el('div', 'bubble can-menu');
+    bubble.title = '눌러서 메뉴 열기';
+    bubble.addEventListener('click', function (e) {
+      if (e.target && e.target.closest && e.target.closest('a, button, video, iframe')) return;
+      var sel = window.getSelection ? String(window.getSelection() || '') : '';
+      if (sel.trim()) return;
+      openMsgMenu(it, p);
+    });
     if (it.replyTo && it.replyTo.text) {
       var quote = el('div', 'reply-quote');
       var qWho = el('span', 'reply-quote-who');
@@ -1933,6 +1931,127 @@
     });
   }
 
+  function closeMsgMenu() {
+    if (els.msgMenuWrap) els.msgMenuWrap.hidden = true;
+  }
+
+  function copyMessageText(it) {
+    var txt = String((it && it.text) || '').trim();
+    if (!txt && it && it.media && it.media.name) txt = it.media.name;
+    if (!txt) {
+      toast('복사할 내용이 없어요');
+      return;
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(txt).then(function () {
+        toast('📋 내용을 복사했어요');
+      }).catch(function () {
+        toast('복사에 실패했어요');
+      });
+      return;
+    }
+    try {
+      var ta = document.createElement('textarea');
+      ta.value = txt;
+      ta.style.position = 'fixed';
+      ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      toast('📋 내용을 복사했어요');
+    } catch (e) {
+      toast('복사에 실패했어요');
+    }
+  }
+
+  function deleteMessage(it) {
+    if (!ROOM || !it || !it.id) return;
+    if (!isHost() && it.author !== me) {
+      toast('방장이나 보낸 사람만 삭제할 수 있어요');
+      return;
+    }
+    if (it.pending) {
+      pending = pending.filter(function (p) { return p.id !== it.id; });
+      savePending();
+      render(true);
+      toast('🗑️ 삭제했어요');
+      return;
+    }
+    var patch = {};
+    patch['messages/' + it.id] = null;
+    if (it.taskId) patch['tasks/' + it.taskId] = null;
+    if (Array.isArray(it.taskIds)) {
+      it.taskIds.forEach(function (tid) {
+        if (tid) patch['tasks/' + tid] = null;
+      });
+    }
+    if (isObj(db.pinnedNotice) && db.pinnedNotice.id === it.id) {
+      patch.pinnedNotice = null;
+      db.pinnedNotice = null;
+      renderNoticeBar();
+    }
+    if (isObj(db.messages)) delete db.messages[it.id];
+    render(true);
+    patchRoom(patch).then(function () {
+      toast('🗑️ 메시지를 삭제했어요');
+    }).catch(function () {
+      toast('삭제에 실패했어요');
+      pull();
+    });
+  }
+
+  function openMsgMenu(it, p) {
+    if (!els.msgMenuWrap || !els.msgMenuList || !it) return;
+    var whoName = (p && p.name) ? p.name : person(it.author).name;
+    if (els.msgMenuWho) els.msgMenuWho.textContent = whoName + ' · ' + hhmm(it.ts);
+    if (els.msgMenuPreview) {
+      var prev = String(it.text || '').trim();
+      if (!prev && it.media && it.media.name) prev = '🎬 ' + it.media.name;
+      els.msgMenuPreview.textContent = prev || '(내용 없음)';
+    }
+    els.msgMenuList.textContent = '';
+
+    var actions = [];
+    if (isHost()) {
+      actions.push({
+        label: '📌 공지하기',
+        run: function () { pinNotice(it, whoName); }
+      });
+    }
+    actions.push({
+      label: '↩️ 답장하기',
+      run: function () { setReply(it, whoName); }
+    });
+    actions.push({
+      label: '📋 내용 복사',
+      run: function () { copyMessageText(it); }
+    });
+    actions.push({
+      label: '👍 좋아요',
+      run: function () { toggleReaction(it, '👍'); }
+    });
+    if (isHost() || it.author === me) {
+      actions.push({
+        label: '🗑️ 삭제하기',
+        danger: true,
+        run: function () { deleteMessage(it); }
+      });
+    }
+
+    actions.forEach(function (act) {
+      var btn = el('button', 'msg-menu-btn' + (act.danger ? ' is-danger' : ''));
+      btn.type = 'button';
+      btn.textContent = act.label;
+      btn.addEventListener('click', function () {
+        closeMsgMenu();
+        act.run();
+      });
+      els.msgMenuList.appendChild(btn);
+    });
+    els.msgMenuWrap.hidden = false;
+  }
+
   function toggleFilterBar() {
     if (!els.filterBar) return;
     var nextHidden = !els.filterBar.hidden;
@@ -2566,6 +2685,8 @@
     if (els.btnBoard) els.btnBoard.addEventListener('click', openBoard);
     if (els.boardClose) els.boardClose.addEventListener('click', closeBoard);
     if (els.boardDim) els.boardDim.addEventListener('click', closeBoard);
+    if (els.msgMenuClose) els.msgMenuClose.addEventListener('click', closeMsgMenu);
+    if (els.msgMenuDim) els.msgMenuDim.addEventListener('click', closeMsgMenu);
     if (els.inviteClose) els.inviteClose.addEventListener('click', closeInvite);
     if (els.inviteDim) els.inviteDim.addEventListener('click', closeInvite);
     if (els.inviteName) els.inviteName.addEventListener('input', refreshInviteUrl);
@@ -2671,6 +2792,12 @@
       boardDim: document.getElementById('boardDim'),
       boardBody: document.getElementById('boardBody'),
       boardClose: document.getElementById('boardClose'),
+      msgMenuWrap: document.getElementById('msgMenuWrap'),
+      msgMenuDim: document.getElementById('msgMenuDim'),
+      msgMenuWho: document.getElementById('msgMenuWho'),
+      msgMenuPreview: document.getElementById('msgMenuPreview'),
+      msgMenuList: document.getElementById('msgMenuList'),
+      msgMenuClose: document.getElementById('msgMenuClose'),
       inviteWrap: document.getElementById('inviteWrap'),
       inviteDim: document.getElementById('inviteDim'),
       inviteName: document.getElementById('inviteName'),
