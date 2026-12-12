@@ -1489,7 +1489,11 @@
     if (Array.isArray(d.login_breakdown) && d.login_breakdown.length) {
       html += '<div><div class="board-sec-title">로그인·인증 필요 순위</div><div class="board-list">';
       d.login_breakdown.slice(0, 5).forEach(function (r) {
-        html += '<div class="board-row"><span class="board-row-main">' + h(r.label) + '</span><span class="board-row-sub">' + h(r.n) + '건 (' + h(r.pct) + '%)</span></div>';
+        var pct = Math.max(0, Math.min(100, Number(r.pct) || 0));
+        html += '<div class="board-row-col">'
+          + '<div class="board-row-top"><span class="board-row-main">' + h(r.label) + '</span><span class="board-row-sub">' + h(r.n) + '건 · ' + h(r.pct) + '%</span></div>'
+          + '<div class="board-bar"><i style="width:' + pct + '%"></i></div>'
+          + '</div>';
       });
       html += '</div></div>';
     }
