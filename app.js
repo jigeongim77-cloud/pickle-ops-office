@@ -608,16 +608,24 @@
 
   function saveBlobWithPrompt(blob, filename) {
     var name = String(filename || 'video.mp4').replace(/[\\/:*?"<>|]/g, '_');
-    var mime = blob && blob.type ? blob.type : 'video/mp4';
-    function fallbackAnchor() {
+    var ua = navigator.userAgent || '';
+    if (/KAKAOTALK/i.test(ua)) {
+      toast('카톡 브라우저에서는 파일 저장이 막혀 있어요. 외부 브라우저로 열게요!');
+      setTimeout(function () {
+        location.href = 'kakaotalk://web/openExternal?url=' + encodeURIComponent(location.href);
+      }, 400);
+      return Promise.resolve();
+    }
+    function directDownload() {
       var a = document.createElement('a');
       var url = URL.createObjectURL(blob);
       a.href = url;
       a.download = name;
+      a.style.display = 'none';
       document.body.appendChild(a);
       a.click();
-      setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 2000);
-      toast('다운로드를 시작했어요');
+      setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 5000);
+      toast('다운로드 폴더에 저장했어요 · ' + name);
     }
     if (typeof window.showSaveFilePicker === 'function') {
       return window.showSaveFilePicker({ suggestedName: name }).then(function (handle) {
@@ -628,21 +636,10 @@
         toast('저장했어요 · ' + name);
       }).catch(function (err) {
         if (err && err.name === 'AbortError') return;
-        fallbackAnchor();
+        directDownload();
       });
     }
-    try {
-      var file = new File([blob], name, { type: mime });
-      if (navigator.share && (!navigator.canShare || navigator.canShare({ files: [file] }))) {
-        return navigator.share({ files: [file], title: name }).then(function () {
-          toast('저장·공유했어요 · ' + name);
-        }).catch(function (err) {
-          if (err && err.name === 'AbortError') return;
-          fallbackAnchor();
-        });
-      }
-    } catch (_) {}
-    fallbackAnchor();
+    directDownload();
     return Promise.resolve();
   }
 
