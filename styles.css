@@ -238,7 +238,7 @@ html[data-view="wide"] .room {
 
 .room-head.offline .conn-pill { color: var(--muted); }
 
-.head-spacer { flex: 1 1 auto; min-width: 4px; }
+.head-spacer { flex: 1 1 auto; min-width: 0; }
 
 .icon-btn {
   flex: none;
@@ -254,6 +254,18 @@ html[data-view="wide"] .room {
 
 .icon-btn:hover { background: var(--field); }
 .icon-btn:active { background: var(--field); }
+
+@media (max-width: 440px) {
+  .head-main { gap: 4px; padding: 6px 8px 6px 10px; }
+  .head-mark { font-size: 16px; }
+  .head-title { font-size: 15.5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .member-count { min-width: 18px; height: 18px; padding: 0 5px; font-size: 11px; }
+  .conn-pill { height: 20px; padding: 0 6px; font-size: 10.5px; gap: 4px; }
+  .icon-btn { width: 28px; height: 28px; font-size: 15px; }
+  .head-sub { gap: 5px; padding: 0 8px 8px; }
+  .me-pill { font-size: 11.5px; padding: 3px 8px 3px 4px; }
+  .invite-btn, .board-btn { padding: 4px 8px; font-size: 11.5px; }
+}
 
 .head-sub {
   display: flex;
