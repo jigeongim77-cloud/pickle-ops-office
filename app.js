@@ -29,6 +29,7 @@
   var LS_CODE = 'ops_secret_room';
   var LS_ME = 'pickle-chat:me';
   var LS_THEME = 'pickle-chat:theme';
+  var LS_VIEW = 'pickle-chat:view';
   var PENDING_PREFIX = 'pickle-chat:pending:';
 
   var CODE_RE = /^[A-Za-z0-9_-]{1,60}$/;
@@ -70,6 +71,7 @@
   var lastWriteAt = 0;
   var unlocking = false;
   var pendingInvite = null;
+  var deferredInstall = null;
   var els = {};
 
   /* ── 유틸 ───────────────────────────────────────────────────────────── */
@@ -994,6 +996,104 @@
     store(LS_THEME, next);
   }
 
+  /* ── 설정 (화면 크기 · 바탕화면 설치) ──────────────────────────────── */
+  function preferredView() {
+    var saved = read(LS_VIEW);
+    return (saved === 'phone' || saved === 'wide' || saved === 'auto') ? saved : 'auto';
+  }
+
+  function applyView(mode) {
+    var v = (mode === 'phone' || mode === 'wide') ? mode : 'auto';
+    if (v === 'auto') document.documentElement.removeAttribute('data-view');
+    else document.documentElement.setAttribute('data-view', v);
+    if (els.viewModeGroup) {
+      var btns = els.viewModeGroup.querySelectorAll('[data-view]');
+      for (var i = 0; i < btns.length; i++) {
+        btns[i].setAttribute('aria-checked', btns[i].getAttribute('data-view') === v ? 'true' : 'false');
+      }
+    }
+  }
+
+  function setViewMode(mode) {
+    var v = (mode === 'phone' || mode === 'wide') ? mode : 'auto';
+    applyView(v);
+    store(LS_VIEW, v);
+    var label = v === 'phone' ? '폰 크기' : (v === 'wide' ? '넓은 화면' : '자동 화면');
+    toast(label + ' 모드로 바꿨어요');
+  }
+
+  function isStandaloneApp() {
+    try {
+      if (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) return true;
+      if (window.navigator && window.navigator.standalone) return true;
+    } catch (e) { /* 무시 */ }
+    return false;
+  }
+
+  function updateInstallUi() {
+    if (!els.btnInstallApp || !els.installHint) return;
+    if (isStandaloneApp()) {
+      els.btnInstallApp.textContent = '✅ 바탕화면 앱으로 실행 중';
+      els.btnInstallApp.disabled = true;
+      els.installHint.textContent = '이미 바탕화면 앱으로 설치되어 실행 중이에요.';
+      return;
+    }
+    els.btnInstallApp.disabled = false;
+    if (deferredInstall) {
+      els.btnInstallApp.textContent = '💻 바탕화면에 앱 설치';
+      els.installHint.textContent = '누르면 PC 바탕화면 바로가기와 독립 창 앱으로 바로 설치해요.';
+    } else {
+      els.btnInstallApp.textContent = '💻 바탕화면에 앱 설치 안내';
+      els.installHint.textContent = '브라우저 주소창 오른쪽 설치 아이콘(⊕)이나 메뉴 → "앱 설치"를 누르면 바탕화면에 설치할 수 있어요.';
+    }
+  }
+
+  function openSettings() {
+    if (!els.settingsWrap) return;
+    applyView(preferredView());
+    updateInstallUi();
+    els.settingsWrap.hidden = false;
+    if (els.btnSettings) els.btnSettings.setAttribute('aria-expanded', 'true');
+  }
+
+  function closeSettings() {
+    if (!els.settingsWrap) return;
+    els.settingsWrap.hidden = true;
+    if (els.btnSettings) {
+      els.btnSettings.setAttribute('aria-expanded', 'false');
+      els.btnSettings.focus();
+    }
+  }
+
+  function triggerInstallApp() {
+    if (isStandaloneApp()) return;
+    if (deferredInstall) {
+      var promptEvt = deferredInstall;
+      deferredInstall = null;
+      try {
+        promptEvt.prompt();
+        if (promptEvt.userChoice) {
+          promptEvt.userChoice.then(function (res) {
+            if (res && res.outcome === 'accepted') toast('바탕화면에 앱을 설치하고 있어요!');
+            updateInstallUi();
+          }).catch(function () { updateInstallUi(); });
+        }
+      } catch (e) {
+        updateInstallUi();
+      }
+      return;
+    }
+    toast('브라우저 주소창 오른쪽 설치(⊕) 또는 메뉴 → 앱 설치를 눌러 주세요');
+  }
+
+  function registerServiceWorker() {
+    try {
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('./sw.js').catch(function () { /* 무시 */ });
+      }
+    } catch (e) { /* 무시 */ }
+  }
+
   /* ── 프로필 시트 ─────────────────────────────────────────────────────── */
   function openSheet() {
     if (!ROOM) return;
@@ -1317,6 +1417,29 @@
     });
 
     els.btnTheme.addEventListener('click', toggleTheme);
+    if (els.btnSettings) els.btnSettings.addEventListener('click', openSettings);
+    if (els.settingsClose) els.settingsClose.addEventListener('click', closeSettings);
+    if (els.settingsDim) els.settingsDim.addEventListener('click', closeSettings);
+    if (els.viewModeGroup) {
+      els.viewModeGroup.addEventListener('click', function (e) {
+        var nail = e.target;
+        var btn = nail && nail.closest ? nail.closest('[data-view]') : null;
+        if (btn) setViewMode(btn.getAttribute('data-view'));
+      });
+    }
+    if (els.btnInstallApp) els.btnInstallApp.addEventListener('click', triggerInstallApp);
+
+    window.addEventListener('beforeinstallprompt', function (e) {
+      e.preventDefault();
+      deferredInstall = e;
+      updateInstallUi();
+    });
+
+    window.addEventListener('appinstalled', function () {
+      deferredInstall = null;
+      updateInstallUi();
+      toast('합동 비서실 앱이 바탕화면에 설치됐어요!');
+    });
     els.btnLock.addEventListener('click', lockRoom);
     els.mePill.addEventListener('click', openSheet);
     els.sheetClose.addEventListener('click', closeSheet);
@@ -1341,6 +1464,10 @@
     }
 
     document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && els.settingsWrap && !els.settingsWrap.hidden) {
+        closeSettings();
+        return;
+      }
       if (e.key === 'Escape' && els.inviteWrap && !els.inviteWrap.hidden) {
         closeInvite();
         return;
@@ -1375,6 +1502,13 @@
       connText: document.getElementById('connText'),
       btnTheme: document.getElementById('btnTheme'),
       themeIcon: document.getElementById('themeIcon'),
+      btnSettings: document.getElementById('btnSettings'),
+      settingsWrap: document.getElementById('settingsWrap'),
+      settingsDim: document.getElementById('settingsDim'),
+      settingsClose: document.getElementById('settingsClose'),
+      viewModeGroup: document.getElementById('viewModeGroup'),
+      btnInstallApp: document.getElementById('btnInstallApp'),
+      installHint: document.getElementById('installHint'),
       btnLock: document.getElementById('btnLock'),
       mePill: document.getElementById('mePill'),
       meAvatar: document.getElementById('meAvatar'),
@@ -1414,6 +1548,8 @@
     };
 
     applyTheme(preferredTheme());
+    applyView(preferredView());
+    registerServiceWorker();
     db = normalize(null);
     updateIdentity();
     updateHeader();
