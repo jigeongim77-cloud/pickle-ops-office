@@ -1780,21 +1780,34 @@
     return false;
   }
 
+  function isMobileUa() {
+    return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+  }
+
   function updateInstallUi() {
     if (!els.btnInstallApp || !els.installHint) return;
     if (isStandaloneApp()) {
-      els.btnInstallApp.textContent = '✅ 바탕화면 앱으로 실행 중';
+      els.btnInstallApp.textContent = '✅ 앱으로 실행 중';
       els.btnInstallApp.disabled = true;
-      els.installHint.textContent = '이미 바탕화면 앱으로 설치되어 실행 중이에요.';
+      els.installHint.textContent = '이미 모바일·PC 앱으로 설치되어 실행 중이에요.';
       return;
     }
     els.btnInstallApp.disabled = false;
     if (deferredInstall) {
-      els.btnInstallApp.textContent = '💻 바탕화면에 앱 설치';
-      els.installHint.textContent = '누르면 PC 바탕화면 바로가기와 독립 창 앱으로 바로 설치해요.';
+      els.btnInstallApp.textContent = '📱 휴대폰·PC에 앱 설치';
+      els.installHint.textContent = '누르면 홈 화면·바탕화면에 독립 앱 아이콘으로 바로 설치해요.';
+    } else if (/KAKAOTALK/i.test(navigator.userAgent || '')) {
+      els.btnInstallApp.textContent = '📱 크롬으로 열어서 앱 설치';
+      els.installHint.textContent = '카톡 안에서는 설치가 안 돼요. 버튼을 누르거나 우측 하단 ⋮ → "다른 브라우저로 열기" 후 설치해 주세요.';
+    } else if (/iPhone|iPad|iPod/i.test(navigator.userAgent || '')) {
+      els.btnInstallApp.textContent = '📱 아이폰 홈 화면에 추가 안내';
+      els.installHint.textContent = '사파리 하단 공유(↑) 버튼 → "홈 화면에 추가"를 누르면 앱처럼 바로 열려요.';
+    } else if (isMobileUa()) {
+      els.btnInstallApp.textContent = '📱 모바일 앱 설치 안내';
+      els.installHint.textContent = '크롬·삼성인터넷 메뉴(⋮) → "앱 설치" 또는 "홈 화면에 추가"를 누르면 앱 아이콘이 생겨요.';
     } else {
-      els.btnInstallApp.textContent = '💻 바탕화면에 앱 설치 안내';
-      els.installHint.textContent = '브라우저 주소창 오른쪽 설치 아이콘(⊕)이나 메뉴 → "앱 설치"를 누르면 바탕화면에 설치할 수 있어요.';
+      els.btnInstallApp.textContent = '📱 휴대폰·PC에 앱 설치 안내';
+      els.installHint.textContent = '브라우저 주소창 오른쪽 설치(⊕)나 메뉴 → "앱 설치"를 누르면 단독 창 앱으로 설치할 수 있어요.';
     }
   }
 
@@ -2250,7 +2263,7 @@
         promptEvt.prompt();
         if (promptEvt.userChoice) {
           promptEvt.userChoice.then(function (res) {
-            if (res && res.outcome === 'accepted') toast('바탕화면에 앱을 설치하고 있어요!');
+            if (res && res.outcome === 'accepted') toast('앱을 설치하고 있어요!');
             updateInstallUi();
           }).catch(function () { updateInstallUi(); });
         }
@@ -2259,7 +2272,17 @@
       }
       return;
     }
-    toast('브라우저 주소창 오른쪽 설치(⊕) 또는 메뉴 → 앱 설치를 눌러 주세요');
+    if (/KAKAOTALK/i.test(navigator.userAgent || '')) {
+      location.href = 'kakaotalk://web/openExternal?url=' + encodeURIComponent(location.href);
+      return;
+    }
+    if (/iPhone|iPad|iPod/i.test(navigator.userAgent || '')) {
+      toast('사파리 하단 공유(↑) → "홈 화면에 추가"를 눌러 주세요');
+    } else if (isMobileUa()) {
+      toast('브라우저 우측 메뉴(⋮) → "앱 설치" 또는 "홈 화면에 추가"를 눌러 주세요');
+    } else {
+      toast('브라우저 주소창 오른쪽 설치(⊕) 또는 메뉴 → 앱 설치를 눌러 주세요');
+    }
   }
 
   function registerServiceWorker() {
