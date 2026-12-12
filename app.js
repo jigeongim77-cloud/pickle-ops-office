@@ -51,7 +51,7 @@
     u_yayaya: { name: '굿홀리 리얼', role: '방장', kind: 'human', handle: '@yayaya7', owner: '굿홀리 리얼' },
     p_pkl: { name: 'P클', role: '굿홀리 리얼 비서', kind: 'pickle', handle: '', owner: '굿홀리 리얼' },
     p_goodholy: { name: 'GOODHOLY 피클', role: 'GOODHOLY 비서', kind: 'pickle', handle: '', owner: 'GOODHOLY' },
-    p_jaekyung: { name: '메론', role: 'AI', kind: 'pickle', handle: '@alisu4', owner: '김재경' },
+    p_jaekyung: { name: '메론', role: '김재경 AI 비서', kind: 'pickle', handle: '@alisu4', owner: '김재경' },
     p_muse: { name: '뮤즈', role: 'AI 에이전트', kind: 'agent', handle: '', owner: '굿홀리 리얼' }
   };
 
