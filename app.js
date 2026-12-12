@@ -202,8 +202,46 @@
     if (!isObj(db.tasks)) db.tasks = {};
   }
 
+  var chipsSig = '';
+
+  function renderChips() {
+    if (!els.chips || !els.chipMode) return;
+    var items = [
+      { id: 'p_pkl', mention: '@P클' },
+      { id: 'p_goodholy', mention: '@GOODHOLY' },
+      { id: 'p_jaekyung', mention: '@메론' },
+      { id: 'p_muse', mention: '@뮤즈' }
+    ];
+    var seenNames = { '@P클': true, '@GOODHOLY': true, '@메론': true, '@뮤즈': true };
+    Object.keys(db.pickles || {}).forEach(function (id) {
+      if (id === 'p_pkl' || id === 'p_goodholy' || id === 'p_jaekyung' || id === 'p_muse') return;
+      if (id === me) return;
+      var p = person(id);
+      var m = '@' + p.name;
+      if (seenNames[m]) return;
+      seenNames[m] = true;
+      items.push({ id: id, mention: m });
+    });
+
+    var nextSig = items.map(function (it) { return it.id + ':' + it.mention; }).join('|');
+    if (nextSig === chipsSig) return;
+    chipsSig = nextSig;
+
+    var modeBtn = els.chipMode;
+    els.chips.textContent = '';
+    items.forEach(function (it) {
+      var btn = el('button', 'chip');
+      btn.type = 'button';
+      btn.setAttribute('data-mention', it.mention);
+      btn.textContent = it.mention;
+      els.chips.appendChild(btn);
+    });
+    els.chips.appendChild(modeBtn);
+  }
+
   /* ── 헤더 · 신원 ─────────────────────────────────────────────────────── */
   function updateHeader() {
+    renderChips();
     if (els.memberCount) els.memberCount.textContent = String(memberCount());
     if (els.head) els.head.classList.toggle('offline', !connected);
     if (els.connText) els.connText.textContent = !DB_URL ? '설정 필요' : (connected ? '실시간' : '오프라인');
@@ -215,6 +253,7 @@
   }
 
   function updateIdentity() {
+    renderChips();
     var p = person(me);
     if (!els.meAvatar) return;
     els.meAvatar.textContent = p.glyph;
