@@ -72,6 +72,7 @@
   var lastWriteAt = 0;
   var unlocking = false;
   var pendingInvite = null;
+  var pendingInviteName = '';
   var deferredInstall = null;
   var filterAuthor = 'all';
   var filterQuery = '';
@@ -690,6 +691,11 @@
     if (!hydrated) {
       allItems.forEach(function (it) { seenMsgIds[it.id] = true; });
       hydrated = true;
+      if (pendingInviteName) {
+        var nm = pendingInviteName;
+        pendingInviteName = '';
+        ensureFriendAndSelect(nm, true);
+      }
       return;
     }
     var myName = person(me).name;
@@ -1162,7 +1168,7 @@
       var inv = pendingInvite;
       pendingInvite = null;
       if (inv.name) {
-        ensureFriendAndSelect(inv.name, true);
+        pendingInviteName = inv.name;
       } else if (!read(LS_ME)) {
         openWelcomeName();
       }
@@ -1618,7 +1624,7 @@
     for (var i = 0; i < keys.length; i++) {
       var k = keys[i];
       var p = db.pickles[k];
-      if (p && !isBot(p.kind) && String(p.name || '').trim() === target) {
+      if (p && String(p.name || '').trim() === target) {
         return k;
       }
     }
