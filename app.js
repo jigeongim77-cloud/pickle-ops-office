@@ -2207,7 +2207,35 @@
       + '<div class="board-stat"><div class="board-stat-k">참여 제외</div><div class="board-stat-v">' + h(s.skip || 0) + '건</div></div>'
       + '<div class="board-stat"><div class="board-stat-k">직접 참여 추천</div><div class="board-stat-v">' + h(s.recommended || 0) + '건</div></div>'
       + '<div class="board-stat"><div class="board-stat-k">AI 공모전</div><div class="board-stat-v">' + h((d.ai && d.ai.items ? d.ai.items.length : 0)) + '건</div></div>'
+      + '<div class="board-stat"><div class="board-stat-k">📣 오늘 발표</div><div class="board-stat-v">' + h(s.today_announce || 0) + '건</div></div>'
+      + '<div class="board-stat"><div class="board-stat-k">⏰ 오늘 마감</div><div class="board-stat-v">' + h(s.today_deadline || 0) + '건</div></div>'
+      + '<div class="board-stat"><div class="board-stat-k">🎉 당첨</div><div class="board-stat-v">' + h(s.wins || 0) + '건</div></div>'
+      + '<div class="board-stat"><div class="board-stat-k">🏆 수상</div><div class="board-stat-v">' + h(s.awards || 0) + '건</div></div>'
       + '</div>';
+    if (Array.isArray(d.wins) && d.wins.length) {
+      html += '<div><div class="board-sec-title">🎉 당첨 · 🏆 수상 내역</div><div class="board-list">';
+      d.wins.slice(0, 6).forEach(function (w) {
+        html += '<div class="board-row"><span class="board-row-main">' + (w.kind === 'award' ? '🏆 ' : '🎉 ') + h(w.t || w.o) + '</span><span class="board-row-sub">' + h(w.p || w.d || '') + '</span></div>';
+      });
+      html += '</div></div>';
+    }
+    var annList = Array.isArray(d.today_announce) && d.today_announce.length ? d.today_announce : (Array.isArray(d.upcoming_announce) ? d.upcoming_announce : []);
+    var annTitle = (Array.isArray(d.today_announce) && d.today_announce.length) ? '📣 오늘 발표' : '📣 곧 발표 예정 (오늘 0건)';
+    if (annList.length) {
+      html += '<div><div class="board-sec-title">' + annTitle + '</div><div class="board-list">';
+      annList.slice(0, 5).forEach(function (r) {
+        html += '<div class="board-row"><span class="board-row-main">' + h(r.t || r.o) + '</span><span class="board-row-sub">' + h(r.a || r.p || '') + '</span></div>';
+      });
+      html += '</div></div>';
+    }
+    if (Array.isArray(d.today_deadline) && d.today_deadline.length) {
+      html += '<div><div class="board-sec-title">⏰ 오늘 마감 (' + h(d.today_deadline.length) + '건)</div><div class="board-list">';
+      d.today_deadline.slice(0, 6).forEach(function (r) {
+        var st = r.st === 'done' ? '응모 완료' : (r.st === 'rec' ? '직접 추천' : '제외됨');
+        html += '<div class="board-row"><span class="board-row-main">' + h(r.t || r.o) + '</span><span class="board-row-sub">' + h(st) + '</span></div>';
+      });
+      html += '</div></div>';
+    }
     if (Array.isArray(d.by_date) && d.by_date.length) {
       html += '<div><div class="board-sec-title">최근 일자별 현황</div><div class="board-list">';
       d.by_date.slice(-5).reverse().forEach(function (r) {
