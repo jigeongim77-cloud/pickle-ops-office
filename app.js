@@ -1245,7 +1245,7 @@
 
   function updateJump() {
     if (!els.btnJump || !els.feed) return;
-    var far = els.feed.scrollHeight - els.feed.scrollTop - els.feed.clientHeight > 160;
+    var far = els.feed.scrollHeight - els.feed.scrollTop - els.feed.clientHeight > 100;
     els.btnJump.hidden = !far;
   }
 

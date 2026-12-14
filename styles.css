@@ -556,25 +556,48 @@ html[data-theme="dark"] .msg-unread {
   font-size: 30px;
 }
 
-/* 최신으로 점프 */
+/* 최신으로 점프 (카톡식 원형 화살표) */
 .jump-latest {
   position: absolute;
   right: 16px;
-  bottom: calc(128px + env(safe-area-inset-bottom));
-  z-index: 4;
-  height: 32px;
-  padding: 0 13px;
-  border-radius: 999px;
-  background: rgba(20, 24, 28, 0.72);
-  color: #fff;
-  font-size: 12px;
-  font-weight: 700;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
-  backdrop-filter: blur(6px);
+  bottom: calc(134px + env(safe-area-inset-bottom));
+  z-index: 10;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  background: var(--surface, #ffffff);
+  color: var(--text, #111111);
+  font-size: 20px;
+  font-weight: 900;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18), 0 1px 3px rgba(0, 0, 0, 0.08);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.15s ease, opacity 0.15s ease;
 }
 
-.jump-latest[hidden] { display: none; }
-.jump-latest:hover { background: rgba(20, 24, 28, 0.84); }
+.jump-latest[hidden] {
+  display: none !important;
+}
+
+.jump-latest:active {
+  transform: scale(0.92);
+}
+
+.jump-latest:hover {
+  background: var(--surface-hover, #f5f5f5);
+}
+
+html[data-theme="dark"] .jump-latest {
+  background: #2a2e33;
+  color: #f0f0f0;
+  border-color: rgba(255, 255, 255, 0.12);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+}
 
 /* ── 입력창 ──────────────────────────────────────────────────────────── */
 .composer {
@@ -1838,7 +1861,7 @@ html[data-theme="dark"] .mine .link-card-go {
   position: relative;
   width: 100%;
   max-width: 100%;
-  min-width: 180px;
+  min-width: 0;
   padding-bottom: 56.25%;
   margin-top: 8px;
   border-radius: 10px;
@@ -1847,10 +1870,11 @@ html[data-theme="dark"] .mine .link-card-go {
 }
 
 .embed-wrap.is-shorts {
-  width: 240px;
-  max-width: 100%;
+  width: 100%;
+  max-width: 196px;
+  min-width: 0;
+  height: auto;
   padding-bottom: 0;
-  height: 426px;
   aspect-ratio: 9 / 16;
   margin-left: auto;
   margin-right: auto;
