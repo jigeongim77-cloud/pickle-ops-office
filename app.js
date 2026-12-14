@@ -594,9 +594,10 @@
       var u = rawUrl.replace(/[),.;!?]+$/, '');
       if (seen[u]) return;
       seen[u] = true;
+      var isShorts = /\/shorts\//i.test(u);
       var yt = u.match(/(?:youtube\.com\/(?:watch\?v=|shorts\/|live\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{6,20})/i);
       if (yt && yt[1]) {
-        out.push({ kind: 'youtube', id: yt[1], url: u });
+        out.push({ kind: 'youtube', id: yt[1], url: u, isShorts: isShorts });
         return;
       }
       var gd = u.match(/drive\.google\.com\/(?:file\/d\/|open\?id=)([A-Za-z0-9_-]{10,60})/i);
@@ -905,7 +906,7 @@
     var embeds = extractMediaEmbeds(text);
     embeds.forEach(function (em) {
       if (em.kind === 'youtube') {
-        var wrap = el('div', 'embed-wrap');
+        var wrap = el('div', 'embed-wrap' + (em.isShorts ? ' is-shorts' : ''));
         var ifr = document.createElement('iframe');
         ifr.src = 'https://www.youtube-nocookie.com/embed/' + encodeURIComponent(em.id);
         ifr.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture';

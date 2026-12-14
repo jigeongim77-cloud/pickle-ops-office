@@ -1837,12 +1837,23 @@ html[data-theme="dark"] .mine .link-card-go {
 .embed-wrap {
   position: relative;
   width: 100%;
-  min-width: 220px;
+  max-width: 100%;
+  min-width: 180px;
   padding-bottom: 56.25%;
   margin-top: 8px;
   border-radius: 10px;
   overflow: hidden;
   background: #000;
+}
+
+.embed-wrap.is-shorts {
+  width: 240px;
+  max-width: 100%;
+  padding-bottom: 0;
+  height: 426px;
+  aspect-ratio: 9 / 16;
+  margin-left: auto;
+  margin-right: auto;
 }
 
 .embed-wrap iframe {
