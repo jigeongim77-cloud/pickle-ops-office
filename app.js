@@ -1771,8 +1771,6 @@
       pendingInvite = null;
       if (inv.name) {
         pendingInviteName = inv.name;
-      } else if (!read(LS_ME)) {
-        openWelcomeName();
       }
     }
 
