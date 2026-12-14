@@ -11,7 +11,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23FEE500'/%3E%3Cpath d='M8 12.5c0-2.5 3.6-4.5 8-4.5s8 2 8 4.5-3.6 4.5-8 4.5c-.8 0-1.6-.05-2.3-.15L10 19l.7-3.1C8.6 14.9 8 13.8 8 12.5z' fill='%233B1E00'/%3E%3C/svg%3E" />
 <link rel="apple-touch-icon" href="./icon-192.png" />
 <link rel="manifest" href="./manifest.webmanifest" />
-<link rel="stylesheet" href="./styles.css?v=20261213o" />
+<link rel="stylesheet" href="./styles.css?v=20261214a" />
 </head>
 
 <body>
@@ -110,6 +110,7 @@
     <div class="composer-row">
       <input type="file" id="videoInput" accept="video/*" hidden />
       <button class="btn-attach" id="btnAttach" type="button" title="영상 올리기 (최대 100MB)" aria-label="영상 올리기">🎬</button>
+      <button class="btn-attach" id="btnLink" type="button" title="링크 올리기" aria-label="링크 올리기">🔗</button>
       <textarea id="input" rows="1" placeholder="메시지나 시킬 일을 입력하세요 (@P클, @GOODHOLY, @메론, @뮤즈)" aria-label="메시지 입력" autocomplete="off"></textarea>
       <button class="btn-send" id="btnSend" type="button">전송</button>
     </div>
@@ -217,6 +218,22 @@
     </div>
   </div>
 
+  <!-- ── 링크 올리기 시트 ── -->
+  <div class="sheet-wrap" id="linkWrap" hidden>
+    <div class="sheet-dim" id="linkDim"></div>
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="linkTitle">
+      <div class="sheet-grip" aria-hidden="true"></div>
+      <h2 class="sheet-title" id="linkTitle">🔗 링크 올리기</h2>
+      <p class="sheet-sub">주소를 올리면 누를 때 바로 해당 페이지로 이동해요.</p>
+      <form class="link-form" id="linkForm" autocomplete="off" novalidate>
+        <input class="join-as-input" id="linkUrlInput" type="url" inputmode="url" placeholder="https://... 또는 주소 붙여넣기" aria-label="링크 주소" />
+        <input class="join-as-input" id="linkTitleInput" type="text" maxlength="80" placeholder="제목이나 메모 (선택)" aria-label="링크 메모" />
+        <button class="invite-copy" id="btnSubmitLink" type="submit">비서실방에 올리기</button>
+      </form>
+      <button class="sheet-close" id="linkClose" type="button">닫기</button>
+    </div>
+  </div>
+
   <!-- ── 톡 액션 메뉴 시트 ── -->
   <div class="sheet-wrap" id="msgMenuWrap" hidden>
     <div class="sheet-dim" id="msgMenuDim"></div>
@@ -263,6 +280,6 @@
 
 <script src="./config.js?v=20261212i"></script>
 <script>document.write('<script src="./board_data.js?t=' + Date.now() + '"><\/script>');</script>
-<script src="./app.js?v=20261213s"></script>
+<script src="./app.js?v=20261214a"></script>
 </body>
 </html>

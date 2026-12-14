@@ -611,9 +611,48 @@
     return out;
   }
 
+  function normalizeUrl(rawUrl) {
+    var clean = String(rawUrl || '').trim().replace(/[),.;!?]+$/, '');
+    if (!clean) return '';
+    if (!/^https?:\/\//i.test(clean)) clean = 'https://' + clean;
+    try {
+      var u = new URL(clean);
+      if ((u.protocol !== 'http:' && u.protocol !== 'https:') || !u.hostname || u.hostname.indexOf('.') === -1) return '';
+      return u.href;
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function extractWebLinks(text) {
+    var s = String(text || '');
+    var embeds = extractMediaEmbeds(s);
+    var skip = {};
+    embeds.forEach(function (em) {
+      var nu = normalizeUrl(em.url);
+      if (nu) skip[nu] = true;
+    });
+    var re = /(?:^|[\s(])((?:https?:\/\/|www\.)[^\s<>"']+)/gi;
+    var out = [];
+    var seen = {};
+    var m;
+    while ((m = re.exec(s)) !== null) {
+      var href = normalizeUrl(m[1]);
+      if (!href || skip[href] || seen[href]) continue;
+      seen[href] = true;
+      try {
+        var u = new URL(href);
+        var host = u.hostname.replace(/^www\./i, '');
+        out.push({ url: href, host: host });
+      } catch (_) {}
+      if (out.length >= 3) break;
+    }
+    return out;
+  }
+
   function appendRichText(parent, text) {
     var s = String(text || '');
-    var re = /(https?:\/\/[^\s<>"']+)/gi;
+    var re = /((?:https?:\/\/|(?:^|(?<=[\s(]))www\.)[^\s<>"']+)/gi;
     var last = 0;
     var m;
     while ((m = re.exec(s)) !== null) {
@@ -621,16 +660,47 @@
       var raw = m[1];
       var clean = raw.replace(/[),.;!?]+$/, '');
       var trail = raw.slice(clean.length);
+      var href = /^https?:\/\//i.test(clean) ? clean : ('https://' + clean);
       var a = el('a', 'msg-link');
-      a.href = clean;
+      a.href = href;
       a.target = '_blank';
       a.rel = 'noopener noreferrer';
       a.textContent = clean;
+      a.addEventListener('click', function (e) { e.stopPropagation(); });
       parent.appendChild(a);
       if (trail) parent.appendChild(document.createTextNode(trail));
       last = m.index + raw.length;
     }
     if (last < s.length) parent.appendChild(document.createTextNode(s.slice(last)));
+  }
+
+  function appendLinkCards(bubble, text) {
+    var links = extractWebLinks(text);
+    if (!links.length) return;
+    var wrap = el('div', 'link-cards');
+    links.forEach(function (lk) {
+      var card = el('a', 'link-card');
+      card.href = lk.url;
+      card.target = '_blank';
+      card.rel = 'noopener noreferrer';
+      card.addEventListener('click', function (e) { e.stopPropagation(); });
+
+      var main = el('div', 'link-card-main');
+      var host = el('span', 'link-card-host');
+      host.textContent = '🔗 ' + lk.host;
+      var urlLine = el('span', 'link-card-url');
+      urlLine.textContent = lk.url;
+      main.appendChild(host);
+      main.appendChild(urlLine);
+
+      var go = el('span', 'link-card-go');
+      go.textContent = '열기 ↗';
+
+      card.appendChild(main);
+      card.appendChild(go);
+      wrap.appendChild(card);
+    });
+    bubble.appendChild(wrap);
   }
 
   function saveBlobWithPrompt(blob, filename) {
@@ -1048,6 +1118,7 @@
     appendRichText(bubble, it.text);
     if (it.media && it.media.id) bubble.appendChild(renderVideoCard(it.media));
     appendMediaEmbeds(bubble, it.text);
+    appendLinkCards(bubble, it.text);
     if (it.isTask) badgesOf(it).forEach(function (b) { bubble.appendChild(b); });
 
     var meta = el('div', 'msg-meta');
@@ -1309,15 +1380,15 @@
     return list.length ? list[0] : null;
   }
 
-  function send() {
-    var text = String(els.input.value || '').replace(/^\s+|\s+$/g, '');
+  function sendText(rawText, fromComposer) {
+    var text = String(rawText || '').replace(/^\s+|\s+$/g, '');
     if (!text) {
-      els.input.focus();
-      return;
+      if (fromComposer && els.input) els.input.focus();
+      return false;
     }
     if (!DB_URL || !ROOM) {
       toast('방에 들어간 뒤에 보낼 수 있어요');
-      return;
+      return false;
     }
 
     var ts = Date.now();
@@ -1382,9 +1453,11 @@
     local['messages/' + msgId] = msg;
 
     applyLocal(local);
-    els.input.value = '';
-    autoGrow();
-    syncSendBtn();
+    if (fromComposer && els.input) {
+      els.input.value = '';
+      autoGrow();
+      syncSendBtn();
+    }
 
     if (directive) {
       directive = false;
@@ -1399,6 +1472,11 @@
       toast('지시로 접수했어요 · ' + names + ' 대기');
     }
     postPatch(patch);
+    return true;
+  }
+
+  function send() {
+    sendText(els.input ? els.input.value : '', true);
   }
 
   function autoGrow() {
@@ -2638,6 +2716,38 @@
     });
   }
 
+  function openLinkSheet() {
+    if (!els.linkWrap) return;
+    if (els.linkUrlInput) els.linkUrlInput.value = '';
+    if (els.linkTitleInput) els.linkTitleInput.value = '';
+    els.linkWrap.hidden = false;
+    setTimeout(function () {
+      if (els.linkUrlInput) els.linkUrlInput.focus();
+    }, 60);
+  }
+
+  function closeLinkSheet() {
+    if (!els.linkWrap) return;
+    els.linkWrap.hidden = true;
+  }
+
+  function submitLinkForm(e) {
+    e.preventDefault();
+    var rawUrl = els.linkUrlInput ? els.linkUrlInput.value : '';
+    var url = normalizeUrl(rawUrl);
+    if (!url) {
+      toast('올바른 링크 주소를 입력해 주세요');
+      if (els.linkUrlInput) els.linkUrlInput.focus();
+      return;
+    }
+    var memo = els.linkTitleInput ? String(els.linkTitleInput.value || '').replace(/\s+/g, ' ').trim() : '';
+    var text = memo ? ('🔗 ' + memo + '\n' + url) : url;
+    if (sendText(text, false)) {
+      closeLinkSheet();
+      toast('🔗 링크를 올렸어요');
+    }
+  }
+
   function bindChat() {
     els.btnSend.addEventListener('click', send);
 
@@ -2650,6 +2760,10 @@
         if (file) uploadVideoFile(file);
       });
     }
+    if (els.btnLink) els.btnLink.addEventListener('click', openLinkSheet);
+    if (els.linkClose) els.linkClose.addEventListener('click', closeLinkSheet);
+    if (els.linkDim) els.linkDim.addEventListener('click', closeLinkSheet);
+    if (els.linkForm) els.linkForm.addEventListener('submit', submitLinkForm);
 
     els.input.addEventListener('input', function () {
       autoGrow();
@@ -2762,6 +2876,10 @@
     }
 
     document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && els.linkWrap && !els.linkWrap.hidden) {
+        closeLinkSheet();
+        return;
+      }
       if (e.key === 'Escape' && els.settingsWrap && !els.settingsWrap.hidden) {
         closeSettings();
         return;
@@ -2830,6 +2948,7 @@
       chipMode: document.getElementById('chipMode'),
       input: document.getElementById('input'),
       btnAttach: document.getElementById('btnAttach'),
+      btnLink: document.getElementById('btnLink'),
       videoInput: document.getElementById('videoInput'),
       uploadBar: document.getElementById('uploadBar'),
       uploadText: document.getElementById('uploadText'),
@@ -2861,6 +2980,12 @@
       inviteUrl: document.getElementById('inviteUrl'),
       btnCopyInvite: document.getElementById('btnCopyInvite'),
       inviteClose: document.getElementById('inviteClose'),
+      linkWrap: document.getElementById('linkWrap'),
+      linkDim: document.getElementById('linkDim'),
+      linkForm: document.getElementById('linkForm'),
+      linkUrlInput: document.getElementById('linkUrlInput'),
+      linkTitleInput: document.getElementById('linkTitleInput'),
+      linkClose: document.getElementById('linkClose'),
       welcomeNameWrap: document.getElementById('welcomeNameWrap'),
       welcomeNameDim: document.getElementById('welcomeNameDim'),
       welcomeNameForm: document.getElementById('welcomeNameForm'),
