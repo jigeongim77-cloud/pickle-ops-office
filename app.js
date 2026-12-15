@@ -2288,6 +2288,7 @@
       + '<div class="board-stat"><div class="board-stat-k">⏰ 오늘 마감</div><div class="board-stat-v">' + h(s.today_deadline || 0) + '건</div></div>'
       + '<div class="board-stat"><div class="board-stat-k">🎉 당첨</div><div class="board-stat-v">' + h(s.wins || 0) + '건</div></div>'
       + '<div class="board-stat"><div class="board-stat-k">🏆 수상</div><div class="board-stat-v">' + h(s.awards || 0) + '건</div></div>'
+      + '<div class="board-stat"><div class="board-stat-k">❌ 당첨 실패</div><div class="board-stat-v">' + h(s.fails || 0) + '건</div></div>'
       + '</div>';
     if (Array.isArray(d.wins) && d.wins.length) {
       html += '<div><div class="board-sec-title">🎉 당첨 · 🏆 수상 내역</div><div class="board-list">';
@@ -2296,12 +2297,18 @@
       });
       html += '</div></div>';
     }
-    var annList = Array.isArray(d.today_announce) && d.today_announce.length ? d.today_announce : (Array.isArray(d.upcoming_announce) ? d.upcoming_announce : []);
-    var annTitle = (Array.isArray(d.today_announce) && d.today_announce.length) ? '📣 오늘 발표' : '📣 곧 발표 예정 (오늘 0건)';
+    var annList = Array.isArray(d.today_announce) ? d.today_announce : [];
     if (annList.length) {
-      html += '<div><div class="board-sec-title">' + annTitle + '</div><div class="board-list">';
-      annList.slice(0, 5).forEach(function (r) {
+      html += '<div><div class="board-sec-title">📣 오늘 발표 (' + h(annList.length) + '건)</div><div class="board-list">';
+      annList.slice(0, 8).forEach(function (r) {
         html += '<div class="board-row"><span class="board-row-main">' + h(r.t || r.o) + '</span><span class="board-row-sub">' + h(r.a || r.p || '') + '</span></div>';
+      });
+      html += '</div></div>';
+    }
+    if (Array.isArray(d.fails) && d.fails.length) {
+      html += '<div><div class="board-sec-title">❌ 당첨 실패 (' + h(d.fails.length) + '건)</div><div class="board-list">';
+      d.fails.slice(0, 6).forEach(function (f) {
+        html += '<div class="board-row"><span class="board-row-main">' + h(f.t || f.o) + '</span><span class="board-row-sub">' + h(f.n || f.d || '') + '</span></div>';
       });
       html += '</div></div>';
     }
