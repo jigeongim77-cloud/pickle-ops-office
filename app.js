@@ -237,7 +237,8 @@
       messages: isObj(src.messages) ? src.messages : {},
       pinnedNotice: isObj(src.pinnedNotice) ? src.pinnedNotice : null,
       readReceipts: isObj(src.readReceipts) ? src.readReceipts : {},
-      kicked: isObj(src.kicked) ? src.kicked : {}
+      kicked: isObj(src.kicked) ? src.kicked : {},
+      board_live: isObj(src.board_live) ? src.board_live : null
     };
     if (!Object.keys(out.pickles).length) {
       var seed = {};
@@ -1636,6 +1637,7 @@
       setConn(true);
       deniedNoticed = false;
       render(false);
+      if (els.boardWrap && !els.boardWrap.hidden) renderBoard();
       flushPending();
     }).catch(function (err) {
       setConn(false);
@@ -2273,10 +2275,29 @@
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;');
     };
-    var d = window.BOARD_DATA;
-    if (!d || !d.summary) {
+    var base = window.BOARD_DATA;
+    if (!base || !base.summary) {
       els.boardBody.innerHTML = '<div class="board-row"><span class="board-row-main">불러온 현황 데이터가 없어요.</span></div>';
       return;
+    }
+    var d = base;
+    var live = isObj(db.board_live) ? db.board_live : null;
+    if (live && isObj(live.summary)) {
+      var baseTs = Number(base.generated_ts) || 0;
+      var liveTs = Number(live.updated_at) || 0;
+      if (liveTs >= baseTs) {
+        d = {
+          summary: Object.assign({}, base.summary, live.summary),
+          wins: Array.isArray(live.wins) ? live.wins : base.wins,
+          fails: Array.isArray(live.fails) ? live.fails : base.fails,
+          today_announce: Array.isArray(live.today_announce) ? live.today_announce : base.today_announce,
+          today_deadline: base.today_deadline,
+          by_date: base.by_date,
+          login_breakdown: base.login_breakdown,
+          rec: base.rec,
+          ai: base.ai
+        };
+      }
     }
     var s = d.summary || {};
     var html = '<div class="board-grid">'
