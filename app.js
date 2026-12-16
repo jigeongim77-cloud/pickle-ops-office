@@ -40,13 +40,15 @@
   var ORDER = ['u_yayaya',
     'p_pkl', 'p_goodholy', 'p_jaekyung', 'p_muse'];
 
-  /* 참여자 5명의 얼굴 — DB 에 없는 경우에도 화면이 바로 서도록. */
+  /* 참여자 얼굴 — DB 에 없는 경우에도 화면이 바로 서도록. */
   var LOOK = {
     u_yayaya: { bg: '#FEE500', fg: '#3B1E00', glyph: '리' },
     p_pkl: { bg: '#8FA6FF', fg: '#101E52', glyph: 'P' },
     p_goodholy: { bg: '#D3B4FF', fg: '#2C1050', glyph: '굿' },
     p_jaekyung: { bg: '#C3FAE8', fg: '#0B4F3A', glyph: '메' },
-    p_muse: { bg: '#FFB3D1', fg: '#4D0A28', glyph: '뮤' }
+    p_muse: { bg: '#FFB3D1', fg: '#4D0A28', glyph: '뮤' },
+    u_mxk69ida76t: { bg: '#FFF3B0', fg: '#4A3800', glyph: '꼬' },
+    u_mxpyg5b53bg: { bg: 'linear-gradient(135deg, #2563EB 0%, #67D4FF 100%)', fg: '#FFFFFF', glyph: '버' }
   };
 
   var FALLBACK_PEOPLE = {
