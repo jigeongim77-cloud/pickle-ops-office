@@ -1362,6 +1362,8 @@
     { id: 'p_jaekyung', re: /@\s*(메론|김재경\s*피클|재경\s*피클|재경피클|alisu4)/i },
     { id: 'p_muse', re: /@\s*(뮤즈|muse)/i },
     { id: 'p_goodholy', re: /@\s*(GOODHOLY|굿홀리|good\s*holy)/i },
+    { id: 'u_mxk69ida76t', re: /@\s*(꼬맹이\s*키링|꼬맹이키링|꼬맹이)/i },
+    { id: 'u_mxpyg5b53bg', re: /@\s*(버드|bird)/i },
     { id: 'p_pkl', re: /@\s*(P클|피클|pkl)/i }
   ];
 
