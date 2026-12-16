@@ -462,7 +462,7 @@
     }
     var unread = 0;
     members.forEach(function (uid) {
-      if (uid === it.author) return;
+      if (uid === it.author || uid === 'u_mxpyg5b53bg') return;
       var rTs = Math.max(Number(receipts[uid]) || 0, lastSent[uid] || 0);
       if (rTs < it.ts) unread++;
     });
