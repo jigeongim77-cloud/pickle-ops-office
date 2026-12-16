@@ -56,7 +56,9 @@
     p_pkl: { name: 'P클', role: '굿홀리 리얼 비서', kind: 'pickle', handle: '', owner: '굿홀리 리얼' },
     p_goodholy: { name: 'GOODHOLY 피클', role: 'GOODHOLY 비서', kind: 'pickle', handle: '', owner: 'GOODHOLY' },
     p_jaekyung: { name: '메론', role: '김재경 AI 비서', kind: 'pickle', handle: '@alisu4', owner: '김재경' },
-    p_muse: { name: '뮤즈', role: 'AI 에이전트', kind: 'agent', handle: '', owner: '굿홀리 리얼' }
+    p_muse: { name: '뮤즈', role: 'AI 에이전트', kind: 'agent', handle: '', owner: '굿홀리 리얼' },
+    u_mxk69ida76t: { name: '꼬맹이 키링', role: 'AI 에이전트', kind: 'agent', handle: '', owner: '홀리굿' },
+    u_mxpyg5b53bg: { name: '버드', role: '네이버 AI 에이전트', kind: 'agent', handle: '', owner: '버드' }
   };
 
   /* ── 상태 ───────────────────────────────────────────────────────────── */
